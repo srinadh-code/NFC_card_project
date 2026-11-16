@@ -27,6 +27,14 @@ python manage.py runserver
 
 Server runs at `http://localhost:8000`. Django admin at `/admin/`. API at `/api/`.
 
+After updating backend code, inspect `python manage.py showmigrations` and
+`python manage.py migrate --plan` before starting the server. Apply reviewed
+migrations to the configured database; `makemigrations --check --dry-run`
+only checks model definitions and does not detect unapplied migrations.
+Missing profile or recipient columns can break several admin lists together.
+Back up existing databases before migration and review data migrations for
+business effects (for example, company publication review) before applying them.
+
 OTP codes (registration + password reset) print to this console/terminal —
 there's no real email provider configured by default (`EMAIL_BACKEND` falls
 back to Django's console backend). Set `EMAIL_HOST`/`EMAIL_HOST_USER`/
