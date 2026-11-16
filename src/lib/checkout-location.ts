@@ -18,12 +18,26 @@ export class CurrentLocationError extends Error {
   }
 }
 
-// A coarse network fix can identify the wrong street or postal area.
-const MAX_CHECKOUT_ACCURACY_METRES = 100
+export interface CurrentCoordinates {
+  latitude: number
+  longitude: number
+  accuracy: number
+}
+
+// This triggers a customer choice, never a rejection of valid coordinates.
+export const LOCATION_ACCURACY_WARNING_METRES = 100
+
+export class ApproximateLocationError extends CurrentLocationError {
+  coordinates: CurrentCoordinates
+  constructor(coordinates: CurrentCoordinates) {
+    super(`Your location is approximately ${Math.ceil(coordinates.accuracy)} metres accurate. You can use this approximate location to find an address, or enter your delivery address manually.`)
+    this.coordinates = coordinates
+  }
+}
 
 export function getCurrentCoordinates(
   geolocation: Pick<Geolocation, "getCurrentPosition">,
-): Promise<{ latitude: number; longitude: number }> {
+): Promise<CurrentCoordinates> {
   return new Promise((resolve, reject) => {
     geolocation.getCurrentPosition(
       ({ coords }) => {
@@ -32,22 +46,20 @@ export function getCurrentCoordinates(
           || !Number.isFinite(longitude) || Math.abs(longitude) > 180
           || !Number.isFinite(accuracy) || accuracy < 0) {
           reject(new CurrentLocationError("Your location accuracy is unavailable. Please try again, or enter your address manually."))
-        } else if (accuracy > MAX_CHECKOUT_ACCURACY_METRES) {
-          reject(new CurrentLocationError(`Your browser provided only an approximate location (within about ${Math.ceil(accuracy)} metres). Your address has not been changed. Please enable precise location and try again, or enter your address manually.`))
         } else {
-          resolve({ latitude, longitude })
+          resolve({ latitude, longitude, accuracy })
         }
       },
       (error) => {
         if (error.code === error.PERMISSION_DENIED) {
-          reject(new CurrentLocationError("Location permission was denied. Allow location access in your browser, or enter your address manually."))
+          reject(new CurrentLocationError("Location permission was denied. Allow location in your browser's site permissions and your device's Location settings, or enter your address manually."))
         } else if (error.code === error.TIMEOUT) {
           reject(new CurrentLocationError("The location request timed out. Please try again, or enter your address manually."))
         } else {
           reject(new CurrentLocationError("Your location is unavailable. Please try again, or enter your address manually."))
         }
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     )
   })
 }
@@ -57,6 +69,14 @@ export async function detectAddressFromCurrentLocation(
   reverseGeocode: (latitude: number, longitude: number) => Promise<DetectedAddress>,
 ): Promise<DetectedAddress> {
   const coordinates = await getCurrentCoordinates(geolocation)
+  if (coordinates.accuracy > LOCATION_ACCURACY_WARNING_METRES) throw new ApproximateLocationError(coordinates)
+  return addressFromCoordinates(coordinates, reverseGeocode)
+}
+
+export async function addressFromCoordinates(
+  coordinates: CurrentCoordinates,
+  reverseGeocode: (latitude: number, longitude: number) => Promise<DetectedAddress>,
+): Promise<DetectedAddress> {
   const detected = await reverseGeocode(coordinates.latitude, coordinates.longitude)
   assertDetectedAddressDetails(detected)
   return detected

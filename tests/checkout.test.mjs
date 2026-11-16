@@ -109,17 +109,17 @@ test("granted location permission reverse-geocodes coordinates into address fiel
 
   assert.deepEqual(result, detectedAddress)
   assert.deepEqual(receivedCoordinates, [detectedAddress.latitude, detectedAddress.longitude])
-  assert.deepEqual(geolocation.options, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+  assert.deepEqual(geolocation.options, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 })
 })
 
 test("valid coordinate and precision boundaries remain accepted", async () => {
   for (const [latitude, longitude, accuracy] of [[90, 180, 100], [-90, -180, 0]]) {
     const geolocation = fakeGeolocation((success) => success(position({ latitude, longitude, accuracy })))
-    assert.deepEqual(await getCurrentCoordinates(geolocation), { latitude, longitude })
+    assert.deepEqual(await getCurrentCoordinates(geolocation), { latitude, longitude, accuracy })
   }
 })
 
-test("approximate location is rejected before reverse geocoding", async () => {
+test("approximate location requests customer consent before reverse geocoding", async () => {
   for (const accuracy of [101, 5000, 200000]) {
     let reverseCalls = 0
     const geolocation = fakeGeolocation((success) => success(position({ accuracy })))

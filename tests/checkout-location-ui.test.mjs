@@ -135,7 +135,7 @@ test("accurate current location fills the actual guest form with a fresh high-ac
   api.customerAddressApi.reverseGeocode = async (...args) => { calls.push(args); return detected }
   const ui = guest()
   await ui.button().props.onClick(); ui.render()
-  assert.deepEqual(geo.options, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+  assert.deepEqual(geo.options, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 })
   assert.deepEqual(calls, [[detected.latitude, detected.longitude]])
   for (const [id, key] of [["g-line1", "address_line1"], ["g-line2", "address_line2"], ["g-locality", "locality"], ["g-city", "city"], ["g-district", "district"], ["g-pincode", "pincode"]]) assert.equal(ui.input(id).props.value, detected[key])
   assert.equal(ui.state().props.value, detected.state)
@@ -181,12 +181,12 @@ test("200 km browser uncertainty leaves manual fields unchanged and offers manua
   assert.equal(reverseCalls, 0)
   assert.equal(ui.input("g-line1").props.value, "Existing House")
   assert.equal(ui.input("g-city").props.value, "")
-  assert.match(text(ui.alert()), /approximate.*manually/i)
-  assert.match(text(ui.alert()), /200000 metres/)
+  assert.match(text(ui.find((node) => node.props.role === "status")), /approximate.*manually/i)
+  assert.match(text(ui.find((node) => node.props.role === "status")), /200000 metres/)
   assert.equal(toasts.length, 0)
 })
 
-for (const [code, expected] of [[1, /permission.*denied.*manually/i], [3, /timed out.*manually/i]]) {
+for (const [code, expected] of [[1, /permission.*denied.*manually/i], [2, /unavailable.*manually/i], [3, /timed out.*manually/i]]) {
   test(`geolocation error ${code} restores the location button and preserves entered details`, async () => {
     geolocation((success, failure) => failure({ code, PERMISSION_DENIED: 1, TIMEOUT: 3 }))
     const ui = guest(); ui.change("g-city", "Manual City")
@@ -196,6 +196,93 @@ for (const [code, expected] of [[1, /permission.*denied.*manually/i], [3, /timed
     assert.equal(ui.button().props.disabled, false)
   })
 }
+
+for (const accuracy of [115, 200000]) {
+  test(`${accuracy} metre location fills controlled inputs only after customer consent`, async () => {
+    let gpsCalls = 0, reverseCalls = 0
+    geolocation((success) => { gpsCalls++; success(position(accuracy)) })
+    api.customerAddressApi.reverseGeocode = async () => { reverseCalls++; return detected }
+    const ui = guest()
+    ui.change("g-name", "Purchaser Name"); ui.change("g-phone", "9876543210")
+    ui.change("g-delivery-phone", "9876543211"); ui.change("g-line1", "My Flat")
+    await ui.button().props.onClick(); ui.render()
+    assert.equal(reverseCalls, 0)
+    const accept = ui.find((node) => typeof node.props.onClick === "function" && text(node) === "Use approximate location")
+    await accept.props.onClick(); ui.render()
+    assert.equal(gpsCalls, 1)
+    assert.equal(reverseCalls, 1)
+    assert.equal(ui.input("g-city").props.value, detected.city)
+    assert.equal(ui.input("g-pincode").props.value, detected.pincode)
+    assert.equal(ui.input("g-line1").props.value, "My Flat")
+    assert.equal(ui.input("g-name").props.value, "Purchaser Name")
+    assert.equal(ui.input("g-phone").props.value, "9876543210")
+    assert.equal(ui.input("g-delivery-phone").props.value, "9876543211")
+  })
+}
+
+test("declining approximate location leaves the form editable and makes no lookup", async () => {
+  geolocation((success) => success(position(115)))
+  const ui = guest()
+  await ui.button().props.onClick(); ui.render()
+  ui.find((node) => typeof node.props.onClick === "function" && text(node) === "Enter address manually").props.onClick(); ui.render()
+  assert.equal(ui.find((node) => node.props.role === "status"), undefined)
+  ui.change("g-city", "Manual City")
+  assert.equal(ui.input("g-city").props.value, "Manual City")
+})
+
+test("reverse lookup failure restores the button and preserves manual details", async () => {
+  geolocation((success) => success(position()))
+  api.customerAddressApi.reverseGeocode = async () => { throw new Error("Provider unavailable") }
+  const ui = guest(); ui.change("g-city", "Manual City")
+  await ui.button().props.onClick(); ui.render()
+  assert.match(text(ui.alert()), /couldn't look up.*manually/i)
+  assert.equal(ui.input("g-city").props.value, "Manual City")
+  assert.equal(ui.button().props.disabled, false)
+})
+
+test("double clicking starts only one browser location request", async () => {
+  let gpsCalls = 0, succeed
+  geolocation((success) => { gpsCalls++; succeed = success })
+  api.customerAddressApi.reverseGeocode = async () => detected
+  const ui = guest(), click = ui.button().props.onClick
+  const pending = click()
+  await click()
+  assert.equal(gpsCalls, 1)
+  succeed(position()); await pending; ui.render()
+  assert.equal(ui.input("g-city").props.value, detected.city)
+})
+
+test("incomplete provider results populate only available address fields", async () => {
+  geolocation((success) => success(position()))
+  api.customerAddressApi.reverseGeocode = async () => ({ latitude: detected.latitude, longitude: detected.longitude, city: detected.city, state: detected.state })
+  const ui = guest()
+  await ui.button().props.onClick(); ui.render()
+  assert.equal(ui.input("g-city").props.value, detected.city)
+  for (const id of ["g-line1", "g-line2", "g-landmark", "g-pincode"]) assert.equal(ui.input(id).props.value, "")
+})
+
+test("offline browser offers manual entry without starting location detection", async () => {
+  geolocation(() => { throw new Error("Unexpected GPS request") })
+  Object.defineProperty(navigator, "onLine", { value: false })
+  const ui = guest()
+  await ui.button().props.onClick(); ui.render()
+  assert.match(text(ui.alert()), /offline.*manually/i)
+  assert.equal(ui.button().props.disabled, false)
+})
+
+test("insecure context explains HTTPS requirement without requesting GPS", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "isSecureContext")
+  Object.defineProperty(globalThis, "isSecureContext", { configurable: true, value: false })
+  try {
+    geolocation(() => { throw new Error("Unexpected GPS request") })
+    const ui = guest()
+    await ui.button().props.onClick(); ui.render()
+    assert.match(text(ui.alert()), /HTTPS or localhost/)
+  } finally {
+    if (original) Object.defineProperty(globalThis, "isSecureContext", original)
+    else delete globalThis.isSecureContext
+  }
+})
 
 test("leaving guest checkout ignores a delayed reverse-lookup completion", async () => {
   geolocation((success) => success(position()))

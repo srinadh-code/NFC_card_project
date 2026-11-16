@@ -36,7 +36,8 @@ import {
 import { formatCurrency } from "@/lib/mock-api"
 import { PaymentCancelled, PaymentFailed, payWithRazorpay } from "@/lib/razorpay"
 import { cn } from "@/lib/utils"
-import { CurrentLocationError, detectAddressFromCurrentLocation, mergeDetectedAddress } from "@/lib/checkout-location"
+import { addressFromCoordinates, ApproximateLocationError, CurrentLocationError, detectAddressFromCurrentLocation, mergeDetectedAddress } from "@/lib/checkout-location"
+import type { CurrentCoordinates } from "@/lib/checkout-location"
 import { associateRecipientProducts, recipientErrorsAfterChange, resizeRecipients, validateRecipients, validCardQuantity, type CheckoutRecipient } from "@/lib/checkout-recipients"
 import { isFresh, useCheckoutVerificationStore } from "@/store/checkout-verification-store"
 import { storeOrderSuccess } from "@/pages/public/OrderSuccess"
@@ -128,6 +129,8 @@ export function GuestCheckout() {
   const [address, setAddress] = useState<AddressFields>(EMPTY_ADDRESS)
   const [detectingLocation, setDetectingLocation] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
+  const [approximateLocation, setApproximateLocation] = useState<CurrentCoordinates | null>(null)
+  const locationBusyRef = useRef(false)
   const locationRequestRef = useRef(0)
   const manuallyEditedAddressFields = useRef(new Set<keyof AddressFields>())
   const deliveryDetailsRef = useRef<HTMLElement | null>(null)
@@ -179,9 +182,18 @@ export function GuestCheckout() {
     markDetailsChanged()
   }
 
-  async function detectCurrentLocation() {
-    if (detectingLocation || paying) return
+  async function detectCurrentLocation(acceptedCoordinates?: CurrentCoordinates) {
+    if (locationBusyRef.current || paying) return
     setLocationError(null)
+    setApproximateLocation(null)
+    if (globalThis.isSecureContext === false) {
+      setLocationError("Location access requires HTTPS or localhost. Please open the secure website, or enter your address manually.")
+      return
+    }
+    if (navigator.onLine === false) {
+      setLocationError("You are offline. Connect to the internet to look up your address, or enter it manually.")
+      return
+    }
     if (!navigator.geolocation) {
       setLocationError("Your browser doesn't support location access. Please enter your address manually.")
       return
@@ -190,11 +202,14 @@ export function GuestCheckout() {
     const requestId = ++locationRequestRef.current
     const existingFields = (Object.keys(address) as (keyof AddressFields)[]).filter((key) => address[key].trim())
     setDetectingLocation(true)
+    locationBusyRef.current = true
     try {
-      const detected = await detectAddressFromCurrentLocation(
-        navigator.geolocation,
-        customerAddressApi.reverseGeocode,
-      )
+      const detected = acceptedCoordinates
+        ? await addressFromCoordinates(acceptedCoordinates, customerAddressApi.reverseGeocode)
+        : await detectAddressFromCurrentLocation(
+            navigator.geolocation,
+            customerAddressApi.reverseGeocode,
+          )
       if (requestId !== locationRequestRef.current) return
       const protectedFields = new Set([...existingFields, ...manuallyEditedAddressFields.current])
       setAddress((current) => mergeDetectedAddress(current, detected, protectedFields))
@@ -218,6 +233,10 @@ export function GuestCheckout() {
       toast.success("Available address details filled. Please check them and add your house or flat number.")
     } catch (error) {
       if (requestId !== locationRequestRef.current) return
+      if (error instanceof ApproximateLocationError) {
+        setApproximateLocation(error.coordinates)
+        return
+      }
       setLocationError(
         error instanceof CurrentLocationError
           ? error.message
@@ -226,6 +245,7 @@ export function GuestCheckout() {
             : "We couldn't look up your location. Please try again, or enter your address manually.",
       )
     } finally {
+      locationBusyRef.current = false
       if (requestId === locationRequestRef.current) setDetectingLocation(false)
     }
   }
@@ -609,13 +629,22 @@ export function GuestCheckout() {
             <h2 id="details-heading" className="text-lg font-semibold text-foreground">
               Purchaser and delivery details
             </h2>
-            <Button type="button" variant="outline" onClick={detectCurrentLocation} disabled={detectingLocation || paying}>
+            <Button type="button" variant="outline" onClick={() => detectCurrentLocation()} disabled={detectingLocation || paying}>
               {detectingLocation
                 ? <Loader2 className="animate-spin" aria-hidden="true" />
                 : <LocateFixed aria-hidden="true" />}
               {detectingLocation ? "Detecting Location…" : "Use Current Location"}
             </Button>
           </div>
+          {approximateLocation && (
+            <div role="status" className="mt-3 space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
+              <p>Your location is approximately {Math.ceil(approximateLocation.accuracy)} metres accurate. You can use this approximate location to find an address, or enter your delivery address manually. Check the suggested street and PIN code before continuing.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" disabled={detectingLocation || paying} onClick={() => detectCurrentLocation(approximateLocation)}>Use approximate location</Button>
+                <Button type="button" variant="ghost" onClick={() => setApproximateLocation(null)}>Enter address manually</Button>
+              </div>
+            </div>
+          )}
           {locationError && (
             <p role="alert" className="mt-3 text-sm text-destructive">
               {locationError}
