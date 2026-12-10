@@ -139,6 +139,33 @@ class GoogleReviewProductPaymentTests(APITestCase):
         review.refresh_from_db()
         self.assertEqual((review.purchaser_name, review.purchaser_email, review.amount), review_snapshot)
 
+    def test_paid_custom_then_review_share_recipient_but_not_allocation(self):
+        email = "cross-product@example.com"
+        _, custom = self.pay(self.payload([email], product="custom"))
+        for card_type, expected in (("CUSTOM", False), ("REVIEW", True)):
+            response = self.client.post(reverse("recipient-email-availability"), {
+                "email": email, "card_type": card_type,
+            }, format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.data["data"]["available"], expected)
+
+        _, review = self.pay(self.payload([email], buyer="second-buyer@example.com"))
+        custom_recipient, review_recipient = custom.recipients.get(), review.recipients.get()
+        self.assertEqual(custom_recipient.user_id, review_recipient.user_id)
+        self.assertEqual(custom_recipient.profile_id, review_recipient.profile_id)
+        self.assertEqual(custom_recipient.email_allocation.card_type, "CUSTOM")
+        self.assertEqual(review_recipient.email_allocation.card_type, "REVIEW")
+        self.assertNotEqual(custom_recipient.email_allocation_id, review_recipient.email_allocation_id)
+        self.assertEqual(RecipientEmailReservation.objects.filter(
+            allocation__normalized_email=email,
+        ).count(), 0)
+        for card_type in ("CUSTOM", "REVIEW"):
+            response = self.client.post(reverse("recipient-email-availability"), {
+                "email": email, "card_type": card_type,
+            }, format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertFalse(response.data["data"]["available"])
+
     def test_duplicate_review_reservation_is_rejected_before_creating_another_payment(self):
         self._checkout(self.payload(["reserved@example.com"]))
         payload = self._with_token(self.payload(["reserved@example.com"], buyer="other-buyer@example.com"))
