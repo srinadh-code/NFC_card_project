@@ -5,7 +5,8 @@ from django.db.models import Q
 
 from analytics.models import TapEvent
 from nfc_cards.models import NfcCard
-from orders.models import Order
+from orders.models import Order, RecipientEmailAllocation
+from payments.models import CheckoutSession, CheckoutVerification
 from profiles.models import Profile
 from accounts.models import User
 
@@ -79,6 +80,12 @@ class Command(BaseCommand):
         with transaction.atomic():
             order_count = Order.objects.count()
             Order.objects.all().delete()
+
+            # Checkout holds are independent of users/orders (session UUIDs
+            # are not foreign keys). Clear them during a full dev reset too.
+            CheckoutSession.objects.all().delete()
+            CheckoutVerification.objects.all().delete()
+            RecipientEmailAllocation.objects.all().delete()
 
             tap_event_count = TapEvent.objects.count()
             TapEvent.objects.all().delete()
