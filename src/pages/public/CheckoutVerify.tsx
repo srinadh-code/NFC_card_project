@@ -10,7 +10,7 @@ import { useRecipientEmailAvailability } from "@/hooks/useRecipientEmailAvailabi
 import { OtpVerifier } from "@/components/checkout/OtpVerifier"
 import { useCart } from "@/hooks/useCart"
 import { paymentsApi, type VerificationChannel } from "@/lib/api"
-import { recipientErrorsAfterChange, resizeRecipients, validateRecipients, validCardQuantity, type CheckoutRecipient } from "@/lib/checkout-recipients"
+import { associateRecipientProducts, recipientErrorsAfterChange, resizeRecipients, validateRecipients, validCardQuantity, type CheckoutRecipient } from "@/lib/checkout-recipients"
 import { cn, sanitizeRedirect } from "@/lib/utils"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import { isFresh, useCheckoutVerificationStore } from "@/store/checkout-verification-store"
@@ -50,8 +50,9 @@ export default function CheckoutVerify() {
   const cartQuantity = lines.reduce((quantity, line) => quantity + line.qty, 0)
   const bulkRecipientCount =
     cartQuantity > 0 ? cartQuantity : savedRecipientCount
+  const recipientProducts = lines.length ? associateRecipientProducts(recipients, lines) : recipients
   const recipientEmailAvailability = useRecipientEmailAvailability(
-    recipients,
+    recipientProducts,
     contact?.channel === "EMAIL" ? contact.destination : "",
   )
 
@@ -80,7 +81,7 @@ export default function CheckoutVerify() {
   function continueToVerification() {
     if (bulkRecipientCount === null) return
 
-    const result = validateRecipients(recipients, bulkRecipientCount, { indianMobilePhone: true })
+    const result = validateRecipients(recipientProducts, bulkRecipientCount, { indianMobilePhone: true })
     setRecipientErrors(result.errors)
     if (!result.valid) {
       toast.error("Please complete each recipient's name, valid email and phone number.")
@@ -119,7 +120,7 @@ export default function CheckoutVerify() {
       <div className="mx-auto max-w-xl space-y-4 px-4 py-12 sm:py-16">
         <BulkRecipientFields
           count={bulkRecipientCount}
-          recipients={recipients}
+          recipients={recipientProducts}
           errors={recipientErrors}
           emailStatuses={recipientEmailAvailability.statuses}
           onRetryEmailCheck={recipientEmailAvailability.retry}
