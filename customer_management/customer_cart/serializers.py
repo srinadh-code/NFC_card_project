@@ -14,6 +14,7 @@ class CartItemSerializer(serializers.ModelSerializer):
     the cart's own promo_code if one is set, so a price/offer change is
     reflected immediately without any cart row needing to be touched."""
 
+    repeat_recipient = serializers.SerializerMethodField()
     original_price = serializers.SerializerMethodField()
     discount_amount = serializers.SerializerMethodField()
     final_price = serializers.SerializerMethodField()
@@ -24,9 +25,12 @@ class CartItemSerializer(serializers.ModelSerializer):
         model = CartItem
         fields = [
             "id",
+            "repeat_source_id",
+            "repeat_recipient",
             "product_id",
             "name",
             "card_type",
+            "profile_configuration",
             "color_name",
             "color_hex",
             "qty",
@@ -47,6 +51,15 @@ class CartItemSerializer(serializers.ModelSerializer):
             "pricing_tier",
             "updated_at",
         ]
+
+    def get_repeat_recipient(self, obj):
+        if not obj.repeat_source_id:
+            return None
+        from orders.repeat_purchases import repeat_contact
+        source = obj.repeat_source
+        if not source.user_id or not source.profile_id:
+            return None
+        return repeat_contact(source)
 
     def _pricing(self, obj):
         promo_code = self.context.get("promo_code") or ""
@@ -235,6 +248,8 @@ class CardQuantityField(serializers.IntegerField):
 
 
 class AddCartItemSerializer(serializers.Serializer):
+    repeat_source_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    profile_configuration = serializers.ChoiceField(choices=["INDIVIDUAL", "SHARED"], default="INDIVIDUAL")
     product_id = serializers.CharField(max_length=40)
     name = serializers.CharField(max_length=150)
     card_type = serializers.CharField(max_length=10)

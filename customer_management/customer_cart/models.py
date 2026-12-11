@@ -41,10 +41,9 @@ class CartItem(models.Model):
     catalog is still a static/admin-editable frontend list, not a backend
     domain model; same reasoning as orders.models.OrderItem), so
     name/card_type/color/price are captured as they were when added.
-    `unique_together` on (cart, product_id, color_name) means adding the
-    same product+color again increases the existing row's qty instead of
-    creating a duplicate line — mirrors the frontend cart's pre-existing
-    merge-by-product-and-color behavior."""
+    The unique product/color/configuration key increases a matching row's
+    quantity while keeping Individual and Shared purchases separate.
+    """
 
     cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="items")
     product_id = models.CharField(max_length=40)
@@ -52,6 +51,8 @@ class CartItem(models.Model):
     card_type = models.CharField(max_length=10)
     color_name = models.CharField(max_length=30)
     color_hex = models.CharField(max_length=10, blank=True, default="")
+    repeat_source = models.ForeignKey("orders.OrderRecipient", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    profile_configuration = models.CharField(max_length=16, choices=[("INDIVIDUAL", "Individual Profiles"), ("SHARED", "Shared Business Profile")], default="INDIVIDUAL")
     qty = models.PositiveIntegerField(default=1)
     price = models.DecimalField(max_digits=10, decimal_places=2)
 
@@ -61,7 +62,8 @@ class CartItem(models.Model):
     class Meta:
         ordering = ["created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["cart", "product_id", "color_name"], name="unique_cart_product_color"),
+            models.UniqueConstraint(fields=["cart", "product_id", "color_name", "profile_configuration"], name="unique_cart_product_color", condition=models.Q(repeat_source__isnull=True)),
+            models.UniqueConstraint(fields=["cart", "product_id", "color_name", "profile_configuration", "repeat_source"], name="unique_cart_repeat_target", condition=models.Q(repeat_source__isnull=False)),
         ]
 
     def __str__(self):

@@ -27,13 +27,18 @@ def assigned_card_emails(card_type=None):
     ).values("_assignment_email")
 
 
-def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=None, card_type=None):
+def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=None, card_type=None, recipient=None):
     """Call inside the assignment transaction before creating ownership.
 
     Lock all accounts sharing the normalized email so concurrent assignments
     of different inventory cards serialize on the same identity. Unchanged
     ownership remains editable, including historical duplicate assignments.
     """
+    if recipient is not None and recipient.repeat_source_id:
+        from orders.repeat_purchases import validate_repeat_source
+        source = validate_repeat_source(recipient.repeat_source_id, recipient.order.customer.email)
+        if source.user_id != customer.pk or source.profile_id != recipient.profile_id:
+            raise ValueError("The authorized profile does not match this fulfilment slot.")
     email = normalize_assignment_email(customer.email)
     list(assignment_accounts(email).select_for_update().order_by("pk"))
     if card is not None and card.user_id and normalize_assignment_email(card.user.email) == email:
@@ -46,6 +51,22 @@ def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=N
         existing = existing.exclude(pk=card.pk)
     if replacing_card_id is not None:
         existing = existing.exclude(pk=replacing_card_id)
+    if recipient is not None and recipient.profile_configuration == "SHARED" and recipient.shared_group and recipient.user_id == customer.pk and recipient.assigned_card_id is None and product_type in DIGITAL_CARD_TYPES:
+        from orders.models import Order, Transaction
+        slots = recipient.order.recipients.filter(shared_group=recipient.shared_group, profile_configuration="SHARED")
+        purchased = list(recipient.order.items.order_by("pk"))
+        try:
+            line = purchased[int(recipient.shared_group)]
+        except (ValueError, IndexError):
+            raise ValueError("Invalid shared fulfilment group.")
+        if (line.profile_configuration == "SHARED" and line.card_type == product_type
+                and slots.count() == line.qty and not slots.exclude(user=customer).exists()
+                and recipient.order.payment_status == Order.PaymentStatus.PAID
+                and recipient.order.status != Order.Status.CANCELLED
+                and Transaction.objects.filter(order=recipient.order, status=Order.PaymentStatus.PAID).exists()):
+            return
+    if recipient is not None and recipient.profile_configuration == "SHARED":
+        raise ValueError("This shared fulfilment group does not match the paid purchase.")
     if existing.exists():
         raise ValueError("This email already has an assigned NFC card for this product.")
 
@@ -65,7 +86,7 @@ def eligible_assignment_recipients(*, card_type, customer=None):
     if customer is not None:
         rows = rows.filter(user=customer)
     unavailable = set(assigned_card_emails(card_type).values_list("_assignment_email", flat=True))
-    return [row for row in rows.order_by("pk") if recipient_card_type(row) == card_type and normalize_assignment_email(row.user.email) not in unavailable]
+    return [row for row in rows.order_by("pk") if recipient_card_type(row) == card_type and (row.profile_configuration == "SHARED" or normalize_assignment_email(row.user.email) not in unavailable)]
 
 
 def assignment_recipient(customer, card_type, recipient_id=None):

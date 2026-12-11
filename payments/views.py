@@ -96,6 +96,7 @@ class RazorpayConfigView(APIView):
 
 
 class RecipientEmailAvailabilitySerializer(serializers.Serializer):
+    profile_configuration = serializers.ChoiceField(choices=["INDIVIDUAL", "SHARED"], default="INDIVIDUAL")
     card_type = serializers.ChoiceField(choices=CARD_TYPES, required=False, default=DIGITAL_CARD_TYPE)
     email = serializers.EmailField(
         max_length=254,
@@ -133,7 +134,7 @@ class RecipientEmailAvailabilityView(APIView):
         )
         available = is_recipient_email_available(
             serializer.validated_data["email"], buyer_email,
-            card_type=serializer.validated_data["card_type"],
+            card_type=serializer.validated_data["card_type"], profile_configuration=serializer.validated_data["profile_configuration"],
         )
         return success({
             "available": available,

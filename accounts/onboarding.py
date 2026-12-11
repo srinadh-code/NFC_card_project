@@ -117,6 +117,13 @@ def ensure_recipient_accounts(order):
     from profiles.models import Profile
 
     for recipient in sorted(order.recipients.all(), key=lambda r: normalize_email(r.email)):
+        if recipient.repeat_source_id:
+            from orders.repeat_purchases import validate_repeat_source
+            source = validate_repeat_source(recipient.repeat_source_id, order.customer.email)
+            recipient.user = source.user
+            recipient.profile = source.profile
+            recipient.save(update_fields=["user", "profile", "updated_at"])
+            continue
         user = recipient.user
         if user is None:
             user, _ = provision_customer(email=recipient.email, full_name=recipient.name, phone=recipient.phone or "")

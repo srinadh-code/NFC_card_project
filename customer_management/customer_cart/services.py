@@ -37,6 +37,18 @@ def add_item(user, data):
     product = get_catalog_product(data.get("card_type"), data["product_id"])
     if product is None:
         raise ValidationError({"product_id": ["This product is no longer available."]})
+    repeat_source_id = data.get("repeat_source_id")
+    if repeat_source_id:
+        from orders.repeat_purchases import validate_repeat_source
+        try:
+            validate_repeat_source(repeat_source_id, user.email)
+        except ValueError as exc:
+            raise ValidationError({"repeat_source_id": [str(exc)]})
+        if product.card_type not in ("CUSTOM", "WOODEN"):
+            raise ValidationError({"product_id": ["Choose an available digital NFC product."]})
+    mode = "SHARED" if repeat_source_id else data.get("profile_configuration", "INDIVIDUAL")
+    if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and product.card_type not in ("CUSTOM", "WOODEN")):
+        raise ValidationError({"profile_configuration": ["Invalid profile configuration for this product."]})
     from .serializers import MAX_LINE_QTY
 
     cart = get_or_create_cart(user)
@@ -44,7 +56,7 @@ def add_item(user, data):
     total = cart.items.aggregate(total=Sum("qty"))["total"] or 0
     if total + data["qty"] > MAX_LINE_QTY:
         raise ValidationError({"qty": [f"A checkout can contain at most {MAX_LINE_QTY} cards."]})
-    existing = CartItem.objects.filter(cart=cart, product_id=data["product_id"], color_name=data["color_name"]).first()
+    existing = CartItem.objects.filter(cart=cart, product_id=data["product_id"], color_name=data["color_name"], profile_configuration=mode, repeat_source_id=repeat_source_id).first()
     qty = data["qty"] + (existing.qty if existing else 0)
     if qty > MAX_LINE_QTY:
         raise ValidationError({"qty": [f"You can order at most {MAX_LINE_QTY} of one card."]})
@@ -56,6 +68,7 @@ def add_item(user, data):
         existing.save(update_fields=["qty", *snapshot, "updated_at"])
         return existing
     return CartItem.objects.create(
+        repeat_source_id=repeat_source_id, profile_configuration=mode,
         cart=cart,
         product_id=data["product_id"],
         color_name=data["color_name"],

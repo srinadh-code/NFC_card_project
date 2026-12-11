@@ -93,6 +93,8 @@ def guest_lines(items):
     for raw in items:
         if not isinstance(raw, dict):
             raise CheckoutError("Each cart item must be an object.")
+        if raw.get("repeat_source_id"):
+            raise CheckoutError("Existing-profile purchases require authenticated checkout.")
         product_id = str(raw.get("product_id", "")).strip()
         raw_qty = raw.get("qty", 0)
         qty = raw_qty if type(raw_qty) is int else 0
@@ -109,6 +111,7 @@ def guest_lines(items):
             raise CheckoutError("One of the products in your cart is no longer available. Please update your cart.")
         lines.append(
             SimpleNamespace(
+                profile_configuration=raw.get("profile_configuration", "INDIVIDUAL"),
                 product_id=product_id.upper(),
                 name=product.name,
                 card_type=product.card_type,
@@ -130,7 +133,9 @@ def serialize_priced_lines(priced_items):
             "name": p["item"].name,
             "card_type": p["item"].card_type,
             "color": p["item"].color_name,
+            "repeat_source_id": getattr(p["item"], "repeat_source_id", None),
             "qty": p["item"].qty,
+            "profile_configuration": getattr(p["item"], "profile_configuration", "INDIVIDUAL"),
             "unit_price": money(p["unit_price"]),
             "original_price": money(p["original_price"]),
             "discount_type": p["discount_type"],
@@ -181,12 +186,28 @@ def checkout_product_slots(lines):
         raise CheckoutError("Choose between 1 and 10 supported cards.", errors={"quantity": ["Must be from 1 to 10."]})
 
 
-def is_recipient_email_available(email, buyer_email="", *, checkout_session_id=None, card_type=DIGITAL_CARD_TYPE):
+def is_recipient_email_available(email, buyer_email="", *, checkout_session_id=None, card_type=DIGITAL_CARD_TYPE, profile_configuration="INDIVIDUAL", repeat_source_id=None):
     normalized_email = normalize_recipient_email(email)
     buyer_email = normalize_recipient_email(buyer_email)
     purpose = allocation_card_type(card_type)
     if not purpose:
         return False
+    if repeat_source_id:
+        from orders.repeat_purchases import validate_repeat_source
+        try:
+            source = validate_repeat_source(repeat_source_id, buyer_email)
+            return purpose == DIGITAL_CARD_TYPE and normalize_recipient_email(source.user.email) == normalized_email
+        except ValueError:
+            return False
+    shared_self = profile_configuration == "SHARED" and purpose == DIGITAL_CARD_TYPE and buyer_email == normalized_email and bool(buyer_email)
+    if shared_self and not User.objects.filter(email__iexact=normalized_email, role=User.Role.ADMIN).exists():
+        holds = RecipientEmailReservation.objects.filter(allocation__normalized_email=normalized_email).filter(
+            Q(allocation__card_type=purpose) | Q(allocation__card_type=""))
+        live = CheckoutSession.objects.exclude(status__in=(CheckoutSession.Status.FAILED, CheckoutSession.Status.FULFILLED)).values("public_id")
+        holds = holds.filter(checkout_session_id__in=live)
+        if checkout_session_id:
+            holds = holds.exclude(checkout_session_id=checkout_session_id)
+        return not holds.exists()
     # Blank legacy claims protect both categories until their product is known.
     allocations = RecipientEmailAllocation.objects.filter(normalized_email=normalized_email).filter(
         Q(card_type=purpose) | Q(card_type=""),
@@ -266,17 +287,33 @@ def _is_sqlite_lock_error(exc):
     return connection.vendor == "sqlite" and "locked" in str(exc).lower()
 
 
-def claim_recipient_email(email, buyer_email, *, index=0, card_type=DIGITAL_CARD_TYPE):
+def claim_recipient_email(email, buyer_email, *, index=0, card_type=DIGITAL_CARD_TYPE, profile_configuration="INDIVIDUAL", repeat_source_id=None):
     normalized_email = normalize_recipient_email(email)
     purpose = allocation_card_type(card_type)
     if not purpose:
         raise CheckoutError("Choose a supported card product.")
     try:
         with transaction.atomic():
+            if repeat_source_id:
+                from orders.repeat_purchases import validate_repeat_source
+                try:
+                    validate_repeat_source(repeat_source_id, buyer_email)
+                except ValueError as exc:
+                    raise CheckoutError(str(exc), status=409)
             allocation = RecipientEmailAllocation.objects.select_for_update().filter(
                 normalized_email=normalized_email,
             ).filter(Q(card_type=purpose) | Q(card_type="")).order_by("-card_type", "pk").first()
-            if not is_recipient_email_available(normalized_email, buyer_email, card_type=card_type):
+            if repeat_source_id:
+                from orders.repeat_purchases import validate_repeat_source
+                try:
+                    source = validate_repeat_source(repeat_source_id, buyer_email)
+                except ValueError as exc:
+                    raise CheckoutError(str(exc), status=409)
+                if normalize_recipient_email(source.user.email) != normalized_email or purpose != DIGITAL_CARD_TYPE:
+                    raise CheckoutError("Invalid repeat purchase recipient.")
+                if allocation is not None:
+                    return allocation
+            if not repeat_source_id and not is_recipient_email_available(normalized_email, buyer_email, card_type=card_type, profile_configuration=profile_configuration):
                 raise _recipient_email_conflict(index, normalized_email)
             if allocation is not None:
                 allocation.owner_email = normalize_recipient_email(buyer_email)
@@ -301,7 +338,7 @@ def reserve_recipient_emails(checkout_session_id, recipients, buyer_email):
                     normalized_email = normalize_recipient_email(recipient["email"])
                     allocation = claim_recipient_email(
                         normalized_email, normalized_buyer_email, index=index,
-                        card_type=recipient.get("card_type", DIGITAL_CARD_TYPE),
+                        card_type=recipient.get("card_type", DIGITAL_CARD_TYPE), profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
                     )
                     RecipientEmailReservation.objects.create(
                         allocation=allocation,
@@ -354,17 +391,32 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
     """
     if type(total_quantity) is not int or not 1 <= total_quantity <= MAX_LINE_QUANTITY:
         raise CheckoutError("Choose between 1 and 10 cards.", errors={"quantity": ["Must be an integer from 1 to 10."]})
-    if not isinstance(raw_recipients, list) or len(raw_recipients) != total_quantity:
+    recipient_count = len(product_slots) if product_slots is not None else total_quantity
+    if not isinstance(raw_recipients, list) or len(raw_recipients) != recipient_count:
         raise CheckoutError(
             "Enter recipient details for every card.",
             errors={"recipients": [f"Exactly {total_quantity} recipient entries are required."]},
         )
-    if product_slots is not None and len(product_slots) != total_quantity:
+    if product_slots is not None and sum(slot.get("quantity", 1) for slot in product_slots) != total_quantity:
         raise CheckoutError("Recipient quantities do not match the purchased products.")
     cleaned = []
     for index, raw in enumerate(raw_recipients, start=1):
         if not isinstance(raw, dict):
             raise CheckoutError("Recipient details are invalid.", errors={"recipients": [f"Recipient {index} is invalid."]})
+        slot = product_slots[index - 1] if product_slots is not None else {}
+        if slot.get("repeat_source_id"):
+            from orders.repeat_purchases import validate_repeat_source
+            try:
+                source = validate_repeat_source(slot["repeat_source_id"], buyer_email)
+            except ValueError as exc:
+                raise CheckoutError(str(exc), status=409)
+            if slot.get("profile_configuration") != "SHARED" or slot["card_type"] not in DIGITAL_CARD_TYPES:
+                raise CheckoutError("Invalid existing-profile configuration.")
+            if raw.get("email") and normalize_recipient_email(raw["email"]) != normalize_recipient_email(source.user.email):
+                raise CheckoutError("Existing recipient details cannot be changed.")
+            cleaned.append({"full_name": source.name, "email": normalize_recipient_email(source.user.email),
+                            "phone": source.phone or source.user.phone or "", **slot})
+            continue
         name = raw.get("full_name", "")
         email = raw.get("email", "")
         phone = raw.get("phone", "")
@@ -400,7 +452,7 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
         product_id = slot.get("product_id")
         if product_id and raw.get("product_id") is not None and str(raw["product_id"]).upper() != str(product_id).upper():
             raise CheckoutError("Recipient product does not match the purchased card.", errors={"recipients": {str(index - 1): {"product_id": ["Product mismatch."]}}})
-        cleaned.append({"full_name": name, "email": email, "phone": normalized_phone, "card_type": card_type})
+        cleaned.append({"full_name": name, "email": email, "phone": normalized_phone, "card_type": card_type, "profile_configuration": slot.get("profile_configuration", "INDIVIDUAL"), "quantity": slot.get("quantity", 1), "shared_group": slot.get("shared_group", "")})
         if product_id:
             cleaned[-1]["product_id"] = product_id
     seen_emails = set()
@@ -412,11 +464,14 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
                 errors={"recipients": {str(index): {"email": ["Recipient emails must be unique for each card type within checkout."]}}},
             )
         seen_emails.add(identity)
+        if recipient.get("repeat_source_id"):
+            continue
         if not is_recipient_email_available(
             recipient["email"],
             buyer_email,
             checkout_session_id=checkout_session_id,
             card_type=recipient["card_type"],
+            profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
         ):
             raise _recipient_email_conflict(index, recipient["email"])
     if User.objects.filter(role=User.Role.ADMIN).annotate(normalized_email=Lower("email")).filter(normalized_email__in=[r["email"] for r in cleaned]).exists():
@@ -670,11 +725,11 @@ def _fulfill(session, *, via, payment_ref=None):
         ).filter(Q(card_type=purpose) | Q(card_type="")).order_by("-card_type", "pk").first()
         if allocation is None:
             allocation = claim_recipient_email(
-                recipient["email"], session.email, index=index, card_type=recipient["card_type"],
+                recipient["email"], session.email, index=index, card_type=recipient["card_type"], profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
             )
         elif not is_recipient_email_available(
             recipient["email"], session.email,
-            checkout_session_id=session.public_id, card_type=recipient["card_type"],
+            checkout_session_id=session.public_id, card_type=recipient["card_type"], profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
         ):
             raise _recipient_email_conflict(index, recipient["email"])
         elif not allocation.card_type:
@@ -706,6 +761,8 @@ def _fulfill(session, *, via, payment_ref=None):
                 card_type=line["card_type"],
                 color=line["color"],
                 qty=line["qty"],
+                repeat_source_id=line.get("repeat_source_id"),
+                profile_configuration=line.get("profile_configuration", "INDIVIDUAL"),
                 pricing_tier=line["pricing_tier"],
                 price=Decimal(line["unit_price"]),
                 original_price=Decimal(line["original_price"]) if line["original_price"] else None,
@@ -722,8 +779,10 @@ def _fulfill(session, *, via, payment_ref=None):
         OrderRecipient(
             order=order, name=recipient["full_name"], email=recipient["email"],
             phone=recipient["phone"], card_type=recipient["card_type"], email_allocation=allocation,
+            profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"), shared_group=recipient.get("shared_group", ""),
         )
         for recipient, allocation in zip(validated_recipients, allocations)
+        for _ in range(recipient.get("quantity", 1))
     ])
     RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).delete()
     onboarding.ensure_recipient_accounts(order)

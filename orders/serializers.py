@@ -17,12 +17,16 @@ ORDER_ITEM_CARD_TYPE_CHOICES = list(NfcCard.CardType.choices)
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
+    previous_order = serializers.CharField(source="repeat_source.order.order_number", read_only=True, default=None)
     class Meta:
         model = OrderItem
         fields = [
             "product_id",
             "name",
             "card_type",
+            "profile_configuration",
+            "repeat_source_id",
+            "previous_order",
             "color",
             "qty",
             "pricing_tier",

@@ -171,6 +171,8 @@ class OrderItem(models.Model):
     name = models.CharField(max_length=150)
     card_type = models.CharField(max_length=10)
     color = models.CharField(max_length=30)
+    repeat_source = models.ForeignKey("orders.OrderRecipient", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    profile_configuration = models.CharField(max_length=16, choices=[("INDIVIDUAL", "Individual Profiles"), ("SHARED", "Shared Business Profile")], default="INDIVIDUAL")
     qty = models.PositiveIntegerField(default=1)
     # Bulk pricing tier that set the per-unit price ("Buy 3"), snapshotted
     # like everything else here. Blank when the single-card price applied.
@@ -221,9 +223,11 @@ class Transaction(models.Model):
 
 
 class OrderRecipient(models.Model):
-    """A bulk-order recipient tied to a parent order. One buyer order can
-    contain several recipients, each with their own customer account/profile
-    and activation status."""
+    """One physical-card fulfilment slot on a purchaser's order.
+
+    Shared group slots reuse one recipient account, profile and email claim.
+    Each slot retains its own inventory assignment and activation status.
+    """
 
     class InvitationStatus(models.TextChoices):
         PENDING = "PENDING", "Pending"
@@ -267,6 +271,9 @@ class OrderRecipient(models.Model):
         blank=True,
         related_name="recipients",
     )
+    repeat_source = models.ForeignKey("orders.OrderRecipient", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    profile_configuration = models.CharField(max_length=16, choices=[("INDIVIDUAL", "Individual Profiles"), ("SHARED", "Shared Business Profile")], default="INDIVIDUAL")
+    shared_group = models.CharField(max_length=16, blank=True, default="")
     invitation_status = models.CharField(max_length=12, choices=InvitationStatus.choices, default=InvitationStatus.PENDING)
     invitation_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -284,6 +291,16 @@ class OrderRecipient(models.Model):
 
     def __str__(self):
         return f"{self.name} <{self.email}> ({self.order_id})"
+
+
+class RepeatPurchaseConsent(models.Model):
+    """Recipient permission to buy more cards, scoped to one historical order."""
+    source_order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="repeat_consents")
+    profile = models.ForeignKey("profiles.Profile", on_delete=models.CASCADE, related_name="repeat_consents")
+    granted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["source_order", "profile"], name="unique_order_profile_repeat_consent")]
 
 
 class RecipientEmailAllocation(models.Model):

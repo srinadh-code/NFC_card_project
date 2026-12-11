@@ -13,12 +13,16 @@ TRACKING_LABELS = ["Order Placed", "Order Confirmed", "Shipped", "Out for Delive
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
+    previous_order = serializers.CharField(source="repeat_source.order.order_number", read_only=True, default=None)
     class Meta:
         model = OrderItem
         fields = [
             "product_id",
             "name",
             "card_type",
+            "profile_configuration",
+            "repeat_source_id",
+            "previous_order",
             "color",
             "qty",
             "pricing_tier",
@@ -33,6 +37,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 
 class OrderRecipientSerializer(serializers.ModelSerializer):
+    previous_order = serializers.CharField(source="repeat_source.order.order_number", read_only=True, default=None)
     card_type = serializers.SerializerMethodField()
     onboarding_id = serializers.SerializerMethodField()
     assigned_card_id = serializers.IntegerField(read_only=True)
@@ -57,6 +62,10 @@ class OrderRecipientSerializer(serializers.ModelSerializer):
             "email",
             "phone",
             "card_type",
+            "profile_configuration",
+            "repeat_source_id",
+            "previous_order",
+            "shared_group",
             "assigned_card_id",
             "assigned_card_uid",
             "assigned_card_serial",

@@ -7,6 +7,7 @@ from django.db.models import Prefetch
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
+from rest_framework import serializers
 
 from accounts import onboarding
 from accounts.models import CustomerOnboarding, User
@@ -40,6 +41,81 @@ from .services import compose_shipping_snapshot
 
 _NON_DIGITS_RE = re.compile(r"\D+")
 ORDER_NOT_FOUND_MESSAGE = "Order not found. Please check your Order ID and try again."
+
+
+class RepeatPurchaseOrdersView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .repeat_purchases import validate_repeat_source, repeat_contact
+        result = {}
+        rows = OrderRecipient.objects.filter(order__customer=request.user, profile__isnull=False).select_related("order", "profile", "user").order_by("-order_id", "pk")
+        for row in rows:
+            try:
+                source = validate_repeat_source(row.pk, request.user.email)
+            except ValueError:
+                continue
+            group = result.setdefault(source.order_id, {
+                "id": source.order_id, "order_number": source.order.order_number,
+                "date": source.order.placed_at, "status": source.order.status,
+                "quantity": sum(source.order.items.values_list("qty", flat=True)), "profiles": [],
+            })
+            if any(p["profile_id"] == source.profile_id for p in group["profiles"]):
+                continue
+            product = source.order.items.filter(card_type=source.card_type).first()
+            contact = repeat_contact(source)
+            group["profiles"].append({"source_id": source.pk, "profile_id": source.profile_id,
+                "full_name": source.name, "profile_name": contact["profile_name"],
+                "configuration": source.profile_configuration,
+                "product_id": product.product_id if product else "", "product_name": product.name if product else "Digital NFC Card",
+                "existing_cards": source.user.nfc_cards.filter(card_type__in=("CUSTOM", "WOODEN")).count()})
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(list(result.values()), request)
+        return paginator.get_paginated_response(page)
+
+
+class RepeatConsentInputSerializer(serializers.Serializer):
+    source_id = serializers.IntegerField(min_value=1)
+    approved = serializers.BooleanField()
+
+
+class RepeatPurchaseConsentView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .models import RepeatPurchaseConsent
+        from common.card_products import recipient_card_type
+        rows = OrderRecipient.objects.filter(user=request.user, profile__user=request.user,
+            order__payment_status="PAID").exclude(order__status="CANCELLED").exclude(order__customer=request.user).select_related("order__customer", "profile")
+        result = {}
+        for row in rows:
+            if recipient_card_type(row) not in ("CUSTOM", "WOODEN"):
+                continue
+            key = (row.order_id, row.profile_id)
+            result.setdefault(key, {"source_id": row.pk, "order_number": row.order.order_number,
+                "purchaser_name": row.order.customer.full_name or "Purchaser",
+                "approved": RepeatPurchaseConsent.objects.filter(source_order=row.order, profile=row.profile).exists()})
+        return success(list(result.values()))
+
+    @transaction.atomic
+    def post(self, request):
+        from .models import RepeatPurchaseConsent
+        from common.card_products import recipient_card_type
+        data = RepeatConsentInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = OrderRecipient.objects.select_for_update().filter(pk=data.validated_data["source_id"],
+            user=request.user, profile__user=request.user).select_related("order", "profile").first()
+        if row is None or recipient_card_type(row) not in ("CUSTOM", "WOODEN"):
+            return error("This purchase authorization is unavailable.", status=404)
+        from profiles.models import Profile
+        Profile.objects.select_for_update().get(pk=row.profile_id)
+        if data.validated_data["approved"]:
+            if row.order.payment_status != "PAID" or row.order.status == "CANCELLED" or row.profile.status != "ACTIVE" or not Transaction.objects.filter(order=row.order, status="PAID").exists():
+                return error("This purchase authorization is unavailable.", status=404)
+            RepeatPurchaseConsent.objects.get_or_create(source_order=row.order, profile=row.profile)
+        else:
+            RepeatPurchaseConsent.objects.filter(source_order=row.order, profile=row.profile).delete()
+        return success(message="Purchase authorization updated.")
 
 
 class CustomerOrderListCreateView(APIView):
@@ -162,7 +238,7 @@ class CustomerOrderListCreateView(APIView):
                 for index, recipient in recipient_claim_order(recipient_details):
                     recipient_allocations[index] = claim_recipient_email(
                         recipient["email"], request.user.email, index=index,
-                        card_type=recipient["card_type"],
+                        card_type=recipient["card_type"], profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
                     )
                 first_order = calculate_first_order_discount(amount, request.user)
                 final_amount = first_order["final_amount"]
@@ -191,6 +267,8 @@ class CustomerOrderListCreateView(APIView):
                             card_type=p["item"].card_type,
                             color=p["item"].color_name,
                             qty=p["item"].qty,
+                            repeat_source_id=getattr(p["item"], "repeat_source_id", None),
+                            profile_configuration=getattr(p["item"], "profile_configuration", "INDIVIDUAL"),
                             pricing_tier=p["pricing_tier"],
                             price=p["unit_price"],
                             original_price=p["original_price"],
@@ -214,13 +292,13 @@ class CustomerOrderListCreateView(APIView):
                 recipient_rows = OrderRecipient.objects.bulk_create([
                     OrderRecipient(
                         order=order, name=r["full_name"], email=r["email"],
-                        phone=r["phone"], card_type=r["card_type"],
+                        phone=r["phone"], card_type=r["card_type"], profile_configuration=r.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=r.get("repeat_source_id"), shared_group=r.get("shared_group", ""),
+                        email_allocation=allocation,
                     )
-                    for r in recipient_details
+                    for r, allocation in zip(recipient_details, recipient_allocations)
+                    for _ in range(r.get("quantity", 1))
                 ])
-                for recipient_row, allocation in zip(recipient_rows, recipient_allocations):
-                    recipient_row.email_allocation = allocation
-                    recipient_row.save(update_fields=["email_allocation", "updated_at"])
+
         except CheckoutError as exc:
             return error(exc.message, errors=exc.errors, status=exc.status)
         except IntegrityError:

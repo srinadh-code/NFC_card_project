@@ -37,12 +37,21 @@ def recipient_card_type(recipient):
 def recipient_product_slots(lines):
     """Expand server-owned line snapshots in the existing recipient order."""
     slots = []
-    for line in lines:
+    physical_count = 0
+    for group_index, line in enumerate(lines):
         if isinstance(line, dict):
             card_type, product_id, qty = line.get("card_type"), line.get("product_id"), line.get("qty", 0)
         else:
             card_type, product_id, qty = line.card_type, line.product_id, line.qty
-        if card_type not in CARD_TYPES or type(qty) is not int or not 1 <= qty <= 10 or len(slots) + qty > 10:
+        mode = line.get("profile_configuration", "INDIVIDUAL") if isinstance(line, dict) else getattr(line, "profile_configuration", "INDIVIDUAL")
+        physical_count += qty if type(qty) is int else 11
+        if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and card_type not in DIGITAL_CARD_TYPES):
+            raise ValueError("Invalid profile configuration.")
+        if card_type not in CARD_TYPES or type(qty) is not int or not 1 <= qty <= 10 or physical_count > 10:
             raise ValueError("The purchased card product could not be identified.")
-        slots.extend({"card_type": card_type, "product_id": product_id} for _ in range(qty))
+        repeat_source_id = line.get("repeat_source_id") if isinstance(line, dict) else getattr(line, "repeat_source_id", None)
+        slots.extend({"repeat_source_id": repeat_source_id,"card_type": card_type, "product_id": product_id,
+                      "profile_configuration": mode, "quantity": qty if mode == "SHARED" else 1,
+                      "shared_group": str(group_index) if mode == "SHARED" else ""}
+                     for _ in range(1 if mode == "SHARED" else qty))
     return slots

@@ -11,8 +11,11 @@ class ProductAllocationMigrationTests(TransactionTestCase):
     def setUp(self):
         executor = MigrationExecutor(connection)
         self.latest = executor.loader.graph.leaf_nodes()
-        self.previous = [target for target in self.latest if target[0] != "orders"] + [
+        # Repeat cart targets reference OrderRecipient. Roll that dependent
+        # migration back too, so historical project state matches the schema.
+        self.previous = [target for target in self.latest if target[0] not in ("orders", "customer_cart")] + [
             ("orders", "0019_recipientemailallocation"),
+            ("customer_cart", "0004_remove_cartitem_unique_cart_product_color_and_more"),
         ]
         self.addCleanup(self.restore)
         executor.migrate(self.previous)
