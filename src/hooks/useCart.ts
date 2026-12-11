@@ -12,7 +12,10 @@ import { unitPriceFor } from "@/lib/order-card-pricing"
 function toFrontendCartLine(item: ApiCartItem): CartLine {
   return {
     lineId: String(item.id),
+    repeatSourceId: item.repeat_source_id ?? undefined,
+    repeatRecipient: item.repeat_recipient,
     productId: item.product_id,
+    profileConfiguration: item.profile_configuration ?? "INDIVIDUAL",
     name: item.name,
     cardType: CARD_TYPE_MAP[item.card_type] ?? "Custom",
     color: { name: item.color_name, hex: item.color_hex },
@@ -30,7 +33,9 @@ function toFrontendCartLine(item: ApiCartItem): CartLine {
 
 function toApiCartItem(line: Omit<CartLine, "lineId">) {
   return {
+    repeat_source_id: line.repeatSourceId,
     product_id: line.productId,
+    profile_configuration: line.profileConfiguration ?? "INDIVIDUAL",
     name: line.name,
     card_type: (line.cardType as CardType).toUpperCase(),
     color_name: line.color.name,

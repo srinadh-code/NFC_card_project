@@ -100,7 +100,7 @@ export default function Cart() {
                           style={{ backgroundColor: line.color.hex }}
                         />
                         <div>
-                          <p className="font-medium text-foreground">{line.name}</p>
+                          <p className="font-medium text-foreground">{line.name}</p><p className="text-xs text-muted-foreground">{line.repeatSourceId ? "Existing Profile / Additional Cards" : line.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p>
                           <p className="text-xs text-muted-foreground">
                             {line.cardType} · {line.color.name}
                             {line.pricingTier ? ` · ${line.pricingTier} price` : ""}

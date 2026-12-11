@@ -160,7 +160,7 @@ export default function Checkout() {
   const addressVerified = Boolean(selectedAddress) && verification?.verified === true && !verificationQuery.isFetching
 
   const validLines = sanitizeCartLines(lines)
-  const bulkRecipientCount = validLines.reduce((sum, line) => sum + line.qty, 0)
+  const bulkRecipientCount = validLines.reduce((sum, line) => sum + (line.profileConfiguration === "SHARED" ? 1 : line.qty), 0)
 
   useEffect(() => {
     if (!customer || cartLoading || !validCardQuantity(bulkRecipientCount)) return
@@ -619,7 +619,7 @@ export default function Checkout() {
             {lines.map((l) => (
               <div key={l.lineId} className="flex justify-between text-muted-foreground">
                 <span>
-                  {l.name} × {l.qty}
+                  {l.name} × {l.qty}<span className="block text-xs">{l.repeatSourceId ? "Existing Profile / Additional Cards" : l.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
                   {l.discountAmount ? <span className="ml-1 text-xs text-success">(offer applied)</span> : null}
                 </span>
                 <span className="text-foreground">

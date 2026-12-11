@@ -15,7 +15,7 @@ import type { CardType, CartLine } from "@/types"
 const VALID_CARD_TYPES: readonly CardType[] = ["Wooden", "Custom", "Review"]
 
 export function sanitizeCartLines(lines: CartLine[]): CartLine[] {
-  return lines.filter((line) => (VALID_CARD_TYPES as readonly string[]).includes(line.cardType))
+  return lines.filter((line) => !line.repeatSourceId && (VALID_CARD_TYPES as readonly string[]).includes(line.cardType))
 }
 
 // GUEST cart only — an unauthenticated visitor browsing /shop before
@@ -52,7 +52,7 @@ export const useCartStore = create<CartState>()(
             throw new Error("An order can contain 1 to 10 cards. Please update your cart quantity.")
           }
           const existing = s.lines.find(
-            (l) => l.productId === line.productId && l.color.name === line.color.name,
+            (l) => l.productId === line.productId && l.color.name === line.color.name && (l.profileConfiguration ?? "INDIVIDUAL") === (line.profileConfiguration ?? "INDIVIDUAL"),
           )
           if (existing) {
             return {
@@ -62,7 +62,7 @@ export const useCartStore = create<CartState>()(
             }
           }
           return {
-            lines: [...s.lines, { ...line, lineId: `${line.productId}-${line.color.name}-${Date.now()}` }],
+            lines: [...s.lines, { ...line, lineId: `${line.productId}-${line.color.name}-${line.profileConfiguration ?? "INDIVIDUAL"}-${Date.now()}` }],
           }
         }),
       updateQty: (lineId, qty) =>

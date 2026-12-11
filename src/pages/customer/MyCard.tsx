@@ -1,4 +1,5 @@
-﻿import { useState } from "react"
+import { RepeatPurchasePermissions } from "@/components/purchaser/OrderMoreCards"
+import { useState } from "react"
 import { Link } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -86,8 +87,10 @@ export default function CustomerMyCard() {
     enabled: Boolean(customer),
   })
 
-  const activeCard = cards.find((c) => c.status === "Active") ?? null
-  const assignedCard = cards.find((c) => c.status === "Assigned") ?? null
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null)
+  const selectedCard = cards.find((c) => c.id === selectedCardId) ?? cards.find((c) => c.status === "Active") ?? cards[0]
+  const activeCard = selectedCard?.status === "Active" ? selectedCard : null
+  const assignedCard = selectedCard?.status === "Assigned" ? selectedCard : null
   const processingOrder =
     (ordersQuery.data?.items ?? [])
       .filter((o) => IN_PROGRESS_ORDER_STATUSES.includes(o.status))
@@ -192,9 +195,22 @@ export default function CustomerMyCard() {
     )
   }
 
+  const ownedCards = cards.length > 0 && <section className="rounded-xl border bg-card p-4">
+    <h2 className="mb-3 font-semibold">My NFC Cards ({cards.length})</h2>
+    <div className="space-y-2">{cards.map((card) => <div key={card.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+      <button type="button" onClick={() => setSelectedCardId(card.id)} className="text-left"><span className="block font-mono text-sm">{card.uid}</span><span className="text-xs text-muted-foreground">{card.serialNumber} · {card.status}</span></button>
+      {card.status === "Assigned" && <Button size="sm" disabled={activateAssignedMutation.isPending} onClick={() => activateAssignedMutation.mutate(card.id)}>Activate</Button>}
+      {card.status === "Active" && <Button size="sm" variant="outline" disabled={deactivateMutation.isPending} onClick={() => deactivateMutation.mutate(card.uid)}>Deactivate</Button>}
+      {card.status === "Inactive" && <Button size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate(card.uid)}>Reactivate</Button>}
+    </div>)}</div>
+    <p className="mt-3 text-xs text-muted-foreground">All your digital NFC cards use your profile. Each card can be managed independently.</p>
+  </section>
+
   if (activeCard) {
     return (
       <div className="mx-auto max-w-2xl space-y-6">
+        {ownedCards}
+        <RepeatPurchasePermissions />
         <Alert variant="success" className="rounded-xl">
           <CheckCircle2 />
           <AlertTitle>Card is Active</AlertTitle>
@@ -299,6 +315,8 @@ export default function CustomerMyCard() {
 
     return (
       <div className="mx-auto max-w-6xl space-y-6">
+        {ownedCards}
+        <RepeatPurchasePermissions />
         {/* Status banner */}
         <div className="relative overflow-hidden rounded-[24px] bg-gradient-brand-br p-6 text-white shadow-glow-primary-lg sm:p-8">
           <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-white/10 blur-3xl" />
@@ -396,6 +414,8 @@ export default function CustomerMyCard() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
+        {ownedCards}
+        <RepeatPurchasePermissions />
       {processingOrder ? (
         <>
           <div className="space-y-1">

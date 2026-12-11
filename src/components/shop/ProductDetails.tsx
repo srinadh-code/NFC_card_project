@@ -24,12 +24,13 @@ import type { OrderCardProduct } from "@/types/content"
 const panelClass = cn(cardClass, "hover:translate-y-0 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)]")
 
 interface ProductDetailsProps {
+  existingProfileName?: string
   product: OrderCardProduct
   currency?: string
   onBack?: () => void
   backLabel?: string
-  onAddToCart?: (qty: number) => void
-  onBuyNow?: (qty: number) => void
+  onAddToCart?: (qty: number, mode: "INDIVIDUAL" | "SHARED") => void
+  onBuyNow?: (qty: number, mode: "INDIVIDUAL" | "SHARED") => void
   /** Which action is in flight, so its button shows a spinner. */
   pendingAction?: "cart" | "buy" | null
   /** Admin preview: everything renders, nothing can be bought. */
@@ -43,6 +44,7 @@ interface ProductDetailsProps {
  * the delivery timeline. Everything comes from the product's CMS data. */
 export function ProductDetails({
   product,
+  existingProfileName,
   currency = "INR",
   onBack,
   backLabel = "Order Card",
@@ -53,6 +55,8 @@ export function ProductDetails({
   extra,
 }: ProductDetailsProps) {
   const [qty, setQty] = useState(1)
+  const [mode, setMode] = useState<"INDIVIDUAL" | "SHARED">("INDIVIDUAL")
+  const shared = Boolean(existingProfileName) || mode === "SHARED" && product.card_type !== "REVIEW"
   const offers = activeOffers(product).filter((offer) => offer.min_quantity <= MAX_CARD_QTY)
   const selectedOffer = offerForQuantity(product, qty)
   const unitPrice = unitPriceFor(product, qty)
@@ -153,6 +157,14 @@ export function ProductDetails({
             </div>
           )}
 
+          {!existingProfileName && product.card_type !== "REVIEW" && <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-semibold">Select Profile Configuration</legend>
+            {(["INDIVIDUAL", "SHARED"] as const).map((value) => <label key={value} className={cn("flex cursor-pointer gap-3 rounded-xl border p-3", mode === value ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card")}>
+              <input type="radio" name={`profile-${product.slug}`} value={value} checked={mode === value} onChange={() => setMode(value)} className="mt-1 accent-primary" />
+              <span><span className="block text-sm font-semibold">{value === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
+              <span className="text-xs text-muted-foreground">{value === "SHARED" ? "Multiple NFC cards connected to one company profile and one recipient email." : "Each card has a separate digital profile and recipient email."}</span></span>
+            </label>)}
+          </fieldset>}
           <div>
             <label htmlFor={`qty-${product.slug}`} className="mb-2 block text-sm font-semibold text-foreground">
               Quantity
@@ -192,7 +204,13 @@ export function ProductDetails({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-secondary/60 p-4 text-sm">
+          <div aria-live="polite" className="rounded-2xl border border-border bg-secondary/60 p-4 text-sm">
+            <dl className="mb-3 space-y-1">
+              <div className="flex justify-between"><dt>{existingProfileName ? "Additional Physical NFC Cards" : "Physical NFC Cards"}</dt><dd>{qty}</dd></div>
+              <div className="flex justify-between"><dt>{existingProfileName ? "Existing Digital Profiles" : "Digital Profiles"}</dt><dd>{product.card_type === "REVIEW" ? 0 : shared ? 1 : qty}</dd></div>
+              <div className="flex justify-between"><dt>Recipient Emails Required</dt><dd>{shared ? 1 : qty}</dd></div>
+              {existingProfileName && <><div className="flex justify-between"><dt>New Digital Profiles</dt><dd>0</dd></div><div className="flex justify-between"><dt>New Customer Accounts</dt><dd>0</dd></div></>}
+            </dl>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">
                 {qty} × {money(unitPrice)}
@@ -203,25 +221,25 @@ export function ProductDetails({
             {saving > 0 && <p className="mt-1 text-right text-xs font-semibold text-success">You save {money(saving)}</p>}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Button
+          <div className={cn("grid gap-3", existingProfileName ? "grid-cols-1" : "grid-cols-2")}>
+            {!existingProfileName && <Button
               size="lg"
               variant="outline"
               className="border-primary text-primary hover:bg-primary/5"
               disabled={preview || busy}
-              onClick={() => onAddToCart?.(qty)}
+              onClick={() => onAddToCart?.(qty, shared ? "SHARED" : "INDIVIDUAL")}
             >
               {pendingAction === "cart" ? <Loader2 className="size-4 animate-spin" /> : <ShoppingCart className="size-4" />}
               Add To Cart
-            </Button>
+            </Button>}
             <Button
               size="lg"
               className="rounded-xl bg-gradient-to-r from-[var(--public-navy,#4F46E5)] via-[var(--public-navy-mid,#7C3AED)] to-[var(--public-accent,#EC4899)] text-white shadow-[0_10px_30px_rgba(var(--public-shadow-rgb,79,70,229),0.35)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_15px_35px_rgba(var(--public-shadow-rgb,79,70,229),0.45)]"
               disabled={preview || busy}
-              onClick={() => onBuyNow?.(qty)}
+              onClick={() => onBuyNow?.(qty, shared ? "SHARED" : "INDIVIDUAL")}
             >
               {pendingAction === "buy" ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
-              Buy Now
+              {existingProfileName ? "Continue to Checkout" : "Buy Now"}
             </Button>
           </div>
           {preview && <p className="text-xs text-muted-foreground">Preview — buttons are disabled.</p>}

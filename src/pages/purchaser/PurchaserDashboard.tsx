@@ -1,6 +1,7 @@
+import { OrderMoreCards } from "@/components/purchaser/OrderMoreCards"
 import { Link } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, CreditCard, IndianRupee, MapPin, Package, PackageSearch, ShoppingCart, Truck } from "lucide-react"
+import { ArrowRight, CreditCard, IndianRupee, MapPin, Package, PackageSearch, Truck } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -52,18 +53,14 @@ export default function PurchaserDashboard() {
   return (
     <div className="space-y-6">
       <Card className="overflow-hidden rounded-3xl border-0 bg-gradient-brand-br text-white shadow-glow-primary-lg">
-        <CardContent className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
+        <CardContent className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-start">
           <div className="space-y-2">
             <h1 className="text-2xl font-bold">Welcome{customer?.name ? `, ${customer.name}` : ""}</h1>
             <p className="max-w-md text-sm text-white/70">
               Track the NFC cards you have purchased, their payments and delivery.
             </p>
           </div>
-          <Button asChild variant="secondary">
-            <Link to="/shop">
-              <ShoppingCart /> Order More Cards
-            </Link>
-          </Button>
+          <OrderMoreCards />
         </CardContent>
       </Card>
 

@@ -137,6 +137,14 @@ function createHarness(context, emails, buyerEmail = "", check = async () => ({ 
 }
 
 const recipient = (email) => ({ full_name: "Recipient", email, phone: "+447700900123" })
+
+test("repeat recipients use backend target validation rather than new-email availability checks", async (context) => {
+  const harness = createHarness(context, [])
+  harness.update([{ ...recipient("owner@example.com"), repeat_source_id: 42, profile_configuration: "SHARED" }])
+  await harness.advance(1000)
+  assert.equal(harness.result.allAvailable, true)
+  assert.deepEqual(harness.calls, [])
+})
 const deferred = () => {
   let resolve
   let reject

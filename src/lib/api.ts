@@ -1193,7 +1193,10 @@ export interface AddressVerification {
 // ---------------------------------------------------------------------
 
 export interface ApiCartItem {
+  repeat_source_id?: number | null
+  repeat_recipient?: { full_name: string; email: string; phone: string; profile_id: number; profile_name: string; previous_order: string } | null
   id: number
+  profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
   name: string
   card_type: string
@@ -1233,6 +1236,8 @@ export interface ApiCart {
   updated_at: string
 }
 export interface AddCartItemInput {
+  repeat_source_id?: number
+  profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
   name: string
   card_type: string
@@ -1816,6 +1821,9 @@ export const adminDashboardApi = {
 // ---------------------------------------------------------------------
 
 interface ApiAdminOrderItem {
+  repeat_source_id?: number | null
+  previous_order?: string | null
+  profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
   name: string
   card_type: string
@@ -1824,6 +1832,9 @@ interface ApiAdminOrderItem {
   price: string
 }
 interface ApiOrderRecipient {
+  repeat_source_id?: number | null
+  previous_order?: string | null
+  profile_configuration?: "INDIVIDUAL" | "SHARED"
   id: number
   name: string
   email: string
@@ -1921,6 +1932,8 @@ export function toFrontendOrder(o: ApiAdminOrder): Order {
     customerPhone: o.customer_phone,
     items: o.items.map((it) => ({
       productId: it.product_id,
+      repeatSourceId: it.repeat_source_id, previousOrder: it.previous_order,
+      profileConfiguration: it.profile_configuration ?? "INDIVIDUAL",
       name: it.name,
       cardType: CARD_TYPE_MAP[it.card_type] ?? "Custom",
       color: it.color,
@@ -1930,6 +1943,8 @@ export function toFrontendOrder(o: ApiAdminOrder): Order {
     recipients: (o.recipients ?? []).map((recipient) => ({
       id: String(recipient.id),
       name: recipient.name,
+      repeatSourceId: recipient.repeat_source_id, previousOrder: recipient.previous_order,
+      profileConfiguration: recipient.profile_configuration ?? "INDIVIDUAL",
       email: recipient.email,
       phone: recipient.phone ?? "",
       cardType: recipient.card_type ? CARD_TYPE_MAP[recipient.card_type] : undefined,
@@ -2771,6 +2786,9 @@ export const analyticsApi = {
 // ---------------------------------------------------------------------
 
 export interface ApiOrderItem {
+  repeat_source_id?: number | null
+  previous_order?: string | null
+  profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
   name: string
   card_type: string
@@ -2911,6 +2929,8 @@ export function toFrontendPublicOrder(o: ApiPublicOrder): Order {
     customerPhone: "",
     items: o.items.map((it) => ({
       productId: it.product_id,
+      repeatSourceId: it.repeat_source_id, previousOrder: it.previous_order,
+      profileConfiguration: it.profile_configuration ?? "INDIVIDUAL",
       name: it.name,
       cardType: CARD_TYPE_MAP[it.card_type] ?? "Custom",
       color: it.color,
@@ -3098,7 +3118,7 @@ export interface GuestCheckoutInput {
     latitude?: number | null
     longitude?: number | null
   }
-  items: { product_id: string; qty: number }[]
+  items: { product_id: string; qty: number; profile_configuration?: "INDIVIDUAL" | "SHARED" }[]
   recipients?: CheckoutRecipient[]
   email_verification_token: string
   phone_verification_token?: string
@@ -3176,12 +3196,12 @@ export const paymentsApi = {
 }
 
 export const recipientEmailApi = {
-  check: (email: string, buyerEmail = "", cardType: CheckoutCardType = "CUSTOM") =>
+  check: (email: string, buyerEmail = "", cardType: CheckoutCardType = "CUSTOM", profileConfiguration: "INDIVIDUAL" | "SHARED" = "INDIVIDUAL") =>
     request<{ available: boolean; message: string }>("/payments/recipient-email-availability/", {
       method: "POST",
       body: {
         email: email.trim().toLowerCase(),
-        card_type: cardType,
+        card_type: cardType, profile_configuration: profileConfiguration,
         ...(buyerEmail.trim() ? { buyer_email: buyerEmail.trim().toLowerCase() } : {}),
       },
     }),
@@ -3227,4 +3247,19 @@ export const adminOnboardingApi = {
   },
   resend: (id: number) =>
     request<ApiCustomerOnboarding>(`/admin/customer-onboarding/${id}/resend/`, { method: "POST" }),
+}
+
+
+export interface RepeatTarget {
+  source_id: number; profile_id: number; profile_name: string; full_name: string;
+  configuration: string; product_id: string; product_name: string; existing_cards: number;
+}
+export interface RepeatOrder {
+  id: number; order_number: string; date: string; status: string; quantity: number; profiles: RepeatTarget[];
+}
+export interface RepeatConsent { source_id: number; order_number: string; purchaser_name: string; approved: boolean }
+export const repeatPurchaseApi = {
+  orders: (page = 1) => requestPaginated<RepeatOrder>(`/customer/orders/repeat-eligible/?page=${page}`),
+  consents: () => request<RepeatConsent[]>("/customer/orders/repeat-consents/"),
+  setConsent: (sourceId: number, approved: boolean) => request<null>("/customer/orders/repeat-consents/", { method: "POST", body: { source_id: sourceId, approved } }),
 }

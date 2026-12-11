@@ -3,6 +3,10 @@ export const MAX_CARD_QTY = 10
 export type CheckoutCardType = "CUSTOM" | "WOODEN" | "REVIEW"
 
 export interface CheckoutRecipient {
+  repeat_source_id?: number
+  profile_name?: string
+  profile_configuration?: "INDIVIDUAL" | "SHARED"
+  quantity?: number
   full_name: string
   email: string
   phone: string
@@ -17,9 +21,11 @@ export function recipientAllocationFamily(cardType?: string): "DIGITAL" | "REVIE
 /** Match each contact slot to a real cart unit; the server verifies this association. */
 export function associateRecipientProducts(
   recipients: CheckoutRecipient[],
-  lines: { productId: string; cardType: string; qty: number }[],
+  lines: { productId: string; cardType: string; qty: number; repeatSourceId?: number; repeatRecipient?: { full_name: string; email: string; phone: string } | null; profileConfiguration?: "INDIVIDUAL" | "SHARED" }[],
 ): CheckoutRecipient[] {
-  const slots = lines.flatMap((line) => Array.from({ length: Math.max(0, Math.min(MAX_CARD_QTY, line.qty)) }, () => ({
+  const slots = lines.flatMap((line) => Array.from({ length: Math.max(0, Math.min(MAX_CARD_QTY, line.profileConfiguration === "SHARED" ? 1 : line.qty)) }, () => ({
+    ...(line.repeatRecipient ?? {}), repeat_source_id: line.repeatSourceId,
+    profile_configuration: line.profileConfiguration ?? "INDIVIDUAL", quantity: line.profileConfiguration === "SHARED" ? line.qty : 1,
     product_id: line.productId, card_type: line.cardType.toUpperCase() as CheckoutCardType,
   })))
   return resizeRecipients(recipients, slots.length).map((recipient, index) => ({ ...recipient, ...slots[index] }))
@@ -91,6 +97,7 @@ export function validateRecipients(
 ) {
   const errors: RecipientErrors[] = []
   const cleaned = resizeRecipients(recipients, count).map((recipient, index) => {
+    if (recipient.repeat_source_id) { errors[index] = {}; return { ...recipient } }
     const full_name = recipient.full_name.trim().replace(/\s+/g, " ")
     const email = recipient.email.trim().toLowerCase()
     const rawPhone = recipient.phone.trim()
@@ -107,7 +114,7 @@ export function validateRecipients(
     }
     else if (!/^\+?[0-9]{7,15}$/.test(phone)) entry.phone = "Enter a valid phone number with 7 to 15 digits, including country code if needed."
     errors[index] = entry
-    return { full_name, email, phone, ...(recipient.card_type ? { card_type: recipient.card_type } : {}), ...(recipient.product_id ? { product_id: recipient.product_id } : {}) }
+    return { ...recipient, full_name, email, phone, ...(recipient.card_type ? { card_type: recipient.card_type } : {}), ...(recipient.product_id ? { product_id: recipient.product_id } : {}) }
   })
   const emailSlots = new Map<string, number[]>()
   cleaned.forEach((recipient, index) => {

@@ -49,7 +49,7 @@ export default function CheckoutVerify() {
 
   const cartQuantity = lines.reduce((quantity, line) => quantity + line.qty, 0)
   const bulkRecipientCount =
-    cartQuantity > 0 ? cartQuantity : savedRecipientCount
+    cartQuantity > 0 ? lines.reduce((count, line) => count + (line.profileConfiguration === "SHARED" ? 1 : line.qty), 0) : savedRecipientCount
   const recipientProducts = lines.length ? associateRecipientProducts(recipients, lines) : recipients
   const recipientEmailAvailability = useRecipientEmailAvailability(
     recipientProducts,

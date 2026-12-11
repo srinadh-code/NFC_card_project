@@ -72,6 +72,9 @@ export interface NfcCard {
 }
 
 export interface OrderItem {
+  repeatSourceId?: number | null
+  previousOrder?: string | null
+  profileConfiguration?: "INDIVIDUAL" | "SHARED"
   productId: string
   name: string
   cardType: CardType
@@ -115,6 +118,9 @@ export interface CustomerAddress {
 }
 
 export interface OrderRecipient {
+  repeatSourceId?: number | null
+  previousOrder?: string | null
+  profileConfiguration?: "INDIVIDUAL" | "SHARED"
   id: string | number
   name: string
   email: string
@@ -348,6 +354,9 @@ export interface Product {
 }
 
 export interface CartLine {
+  repeatSourceId?: number
+  repeatRecipient?: { full_name: string; email: string; phone: string; profile_id: number; profile_name: string; previous_order: string } | null
+  profileConfiguration?: "INDIVIDUAL" | "SHARED"
   lineId: string
   productId: string
   name: string

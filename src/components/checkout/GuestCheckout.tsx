@@ -289,7 +289,7 @@ export function GuestCheckout() {
   }
 
   const estimate = lines.reduce((sum, l) => sum + (l.finalPrice ?? l.price) * l.qty, 0)
-  const bulkRecipientCount = lines.reduce((sum, line) => sum + line.qty, 0)
+  const bulkRecipientCount = lines.reduce((sum, line) => sum + (line.profileConfiguration === "SHARED" ? 1 : line.qty), 0)
 
   useEffect(() => {
     if (!validCardQuantity(bulkRecipientCount)) return
@@ -405,7 +405,7 @@ export function GuestCheckout() {
         phone: phone.replace(/\D/g, "").slice(-10),
       },
       address: { ...address, phone: deliveryPhone.trim(), country: "India" },
-      items: lines.map((l) => ({ product_id: l.productId, qty: l.qty })),
+      items: lines.map((l) => ({ product_id: l.productId, qty: l.qty, profile_configuration: l.profileConfiguration ?? "INDIVIDUAL" })),
       ...(validatedRecipients.length > 0 ? { recipients: validatedRecipients } : {}),
       email_verification_token: verifiedEmail.token,
       ...(viaMobile && contact ? { phone_verification_token: contact.token } : {}),
@@ -745,7 +745,7 @@ export function GuestCheckout() {
             {lines.map((l) => (
               <div key={l.lineId} className="flex justify-between gap-3 text-muted-foreground">
                 <span>
-                  {l.name} × {l.qty}
+                  {l.name} × {l.qty}<span className="block text-xs">{l.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
                 </span>
                 <span className="text-foreground">{formatCurrency((l.finalPrice ?? l.price) * l.qty, settings.currency)}</span>
               </div>

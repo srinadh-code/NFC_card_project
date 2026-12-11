@@ -46,7 +46,7 @@ export function BulkRecipientFields({
         <h2 id="recipient-heading" className="text-lg font-semibold text-foreground">
           Recipient Details
         </h2>
-        <span className="text-xs text-muted-foreground">{count} {count === 1 ? "card" : "cards"}</span>
+        <span className="text-xs text-muted-foreground">{recipients.reduce((total, r) => total + (r.quantity ?? 1), 0)} physical cards · {count} recipient accounts · {recipients.filter((r) => r.card_type !== "REVIEW").length} digital profiles</span>
       </div>
       <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-100">
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -56,6 +56,8 @@ export function BulkRecipientFields({
       <div className="mt-4 space-y-4">
         {Array.from({ length: count }, (_, index) => (
           <div key={index} className="rounded-xl border bg-background/60 p-4">
+            {recipients[index]?.repeat_source_id && <p className="mb-3 text-sm font-semibold">Existing Profile: {recipients[index].profile_name ?? recipients[index].full_name} — recipient details are fixed for this purchase.</p>}
+            {recipients[index]?.profile_configuration === "SHARED" && <p className="mb-3 rounded-lg bg-primary/10 p-3 text-sm text-foreground">Shared Business Profile — Profile Owner / Manager. All selected NFC cards will be linked to this single digital profile and recipient account.</p>}
             <p className="mb-3 text-sm font-medium text-foreground">Recipient {index + 1}{recipients[index]?.card_type && <> · {recipients[index].card_type === "REVIEW" ? "Google Review Card" : "Digital Business Card"}</>}</p>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
@@ -66,6 +68,7 @@ export function BulkRecipientFields({
                   id={`bulk-recipient-name-${index}`}
                   autoComplete={`section-recipient-${index} name`}
                   required
+                  readOnly={Boolean(recipients[index]?.repeat_source_id)}
                   value={recipients[index]?.full_name ?? ""}
                   onChange={(event) => onChange(index, "full_name", event.target.value)}
                   aria-invalid={Boolean(errors[index]?.full_name)}
@@ -81,6 +84,7 @@ export function BulkRecipientFields({
                   type="email"
                   autoComplete={`section-recipient-${index} email`}
                   required
+                  readOnly={Boolean(recipients[index]?.repeat_source_id)}
                   value={recipients[index]?.email ?? ""}
                   onChange={(event) => onChange(index, "email", event.target.value)}
                   aria-invalid={Boolean(errors[index]?.email || (
@@ -136,6 +140,7 @@ export function BulkRecipientFields({
                   type="tel"
                   autoComplete={`section-recipient-${index} tel`}
                   required
+                  readOnly={Boolean(recipients[index]?.repeat_source_id)}
                   placeholder="+919876543210"
                   value={recipients[index]?.phone ?? ""}
                   onChange={(event) => onChange(index, "phone", event.target.value)}

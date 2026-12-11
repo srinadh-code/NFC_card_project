@@ -486,7 +486,7 @@ export default function AdminOrders() {
                     {viewing.items.map((item, idx) => (
                       <div key={idx} className="flex items-center justify-between text-sm">
                         <span>
-                          {item.name} ({item.color}) &times; {item.qty}
+                          {item.name} ({item.color}) &times; {item.qty}<span className="block text-xs text-muted-foreground">{item.repeatSourceId ? "Existing Profile / Additional Cards" : item.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
                         </span>
                         <span className="font-medium">{formatCurrency(item.price * item.qty)}</span>
                       </div>
@@ -604,7 +604,7 @@ export default function AdminOrders() {
                             <div className="flex items-start justify-between gap-3">
                               <div>
                                 <p className="text-xs text-muted-foreground">Card {index + 1}</p>
-                                <p className="font-medium text-foreground">{recipient.name}</p>
+                                <p className="font-medium text-foreground">{recipient.name}</p>{recipient.previousOrder && <p className="text-xs text-muted-foreground">Previous order: {recipient.previousOrder}</p>}<p className="text-xs text-muted-foreground">{recipient.repeatSourceId ? "Existing Profile / Additional Cards" : recipient.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p>
                                 <p className="break-all text-muted-foreground">{recipient.email}</p>
                                 <p className="text-muted-foreground">{recipient.phone || "Phone not recorded"}</p>
                               </div>

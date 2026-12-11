@@ -59,3 +59,46 @@ test("guest verification checks each cart product, overriding stale recipient ty
   assert.match(html, /Google Review Card/)
   client.clear()
 })
+
+test("guest shared Buy Now verification renders one manager form for five cards", () => {
+  const recipient = { full_name: "Company Manager", email: "manager@example.com", phone: "9876543210" }
+  const line = { lineId: "shared", productId: "PRD-NEXORA-CUSTOM", cardType: "Custom", qty: 5,
+    profileConfiguration: "SHARED", name: "Custom", color: { name: "Black", hex: "#000" }, price: 500 }
+  Object.assign(cartStore.getInitialState(), { lines: [line] })
+  Object.assign(checkoutStore.getInitialState(), { recipients: [recipient], bulkRecipientCount: 5,
+    recipientDetailsConfirmed: false, contact: null })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(CheckoutVerify))))
+  assert.equal(globalThis.__verifyRecipients.length, 1)
+  assert.equal(globalThis.__verifyRecipients[0].quantity, 5)
+  assert.match(html, /Profile Owner \/ Manager/)
+  assert.equal((html.match(/id="bulk-recipient-name-/g) ?? []).length, 1)
+  client.clear()
+})
+
+test("purchaser overview has one Order More Cards entry in its welcome banner", async () => {
+  const Dashboard = (await vite.ssrLoadModule("/src/pages/purchaser/PurchaserDashboard.tsx")).default
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(Dashboard))))
+  assert.equal((html.match(/Order More Cards/g) ?? []).length, 1)
+  assert.match(html, /Welcome/)
+  assert.match(html, /Recent Orders/)
+  client.clear()
+})
+
+test("existing profile product selector offers checkout without a new-profile configuration", async () => {
+  const { ProductDetails } = await vite.ssrLoadModule("/src/components/shop/ProductDetails.tsx")
+  const product = { slug: 'custom', name: 'Digital NFC', card_type: 'CUSTOM', price: '900',
+    offers: [{ min_quantity: 1, unit_price: '900', label: 'Buy 1', is_active: true },
+      { min_quantity: 3, unit_price: '850', label: 'Buy 3', is_active: true },
+      { min_quantity: 5, unit_price: '800', label: 'Buy 5', is_active: true }],
+    feature_items: [], timeline_stages: [], images: [], image_url: '', customisation_instructions: '' }
+  const html = renderToStaticMarkup(createElement(ProductDetails, { product, existingProfileName: 'Company Profile' }))
+  assert.match(html, /Continue to Checkout/)
+  assert.match(html, /New Digital Profiles/)
+  assert.match(html, /New Customer Accounts/)
+  assert.match(html, /Buy 3/)
+  assert.match(html, /Buy 5/)
+  assert.doesNotMatch(html, /Select Profile Configuration/)
+  assert.doesNotMatch(html, /Add To Cart/)
+})

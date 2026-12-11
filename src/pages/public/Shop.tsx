@@ -100,7 +100,7 @@ export default function Shop() {
     },
   })
 
-  async function addToCart(product: OrderCardProduct, rawQty: number, action: "cart" | "buy") {
+  async function addToCart(product: OrderCardProduct, rawQty: number, action: "cart" | "buy", profileConfiguration: "INDIVIDUAL" | "SHARED" = "INDIVIDUAL") {
     const qty = clampQty(rawQty)
     const isGuestBulkBuy = action === "buy" && !customer
     setPendingAction(action)
@@ -114,6 +114,7 @@ export default function Shop() {
       // cart's display value until then.
       await addLineAsync({
         productId: product.product_id,
+        profileConfiguration,
         name: product.name,
         cardType: CARD_TYPE_MAP[product.card_type] ?? "Custom",
         color: { name: product.color_name || "Standard", hex: product.color_hex },
@@ -192,8 +193,8 @@ export default function Shop() {
                 product={selected}
                 currency={settings.currency}
                 onBack={() => openProduct(null)}
-                onAddToCart={(qty) => addToCart(selected, qty, "cart")}
-                onBuyNow={(qty) => addToCart(selected, qty, "buy")}
+                onAddToCart={(qty, mode) => addToCart(selected, qty, "cart", mode)}
+                onBuyNow={(qty, mode) => addToCart(selected, qty, "buy", mode)}
                 pendingAction={pendingAction}
                 extra={
                   <div className="space-y-4">

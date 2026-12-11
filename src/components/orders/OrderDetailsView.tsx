@@ -42,6 +42,12 @@ export function OrderDetailsView({ order }: { order: Order }) {
         <p className="text-muted-foreground">{order.customerPhone || "Phone not recorded"}</p>
       </div>
 
+      <section className="space-y-2 rounded-xl border p-4 text-sm" aria-label="Purchased cards">
+        {order.items.map((item, index) => <div key={index}>
+          <p className="font-medium">{item.name} × {item.qty}</p>
+          <p className="text-muted-foreground">{item.repeatSourceId ? "Existing Profile / Additional Cards" : item.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p>
+        </div>)}
+      </section>
       <section className="min-w-0 space-y-3" aria-label="Order recipients">
         <h3 className="font-semibold">Recipients</h3>
         <OrderRecipientsTable recipients={order.recipients ?? []} showAdminDetails={false} />
