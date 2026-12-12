@@ -1,3 +1,4 @@
+import { purchaseConfigurationLabel } from "@/lib/api"
 ﻿import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Minus, Plus, ShoppingCart, Trash2 } from "lucide-react"
@@ -100,7 +101,8 @@ export default function Cart() {
                           style={{ backgroundColor: line.color.hex }}
                         />
                         <div>
-                          <p className="font-medium text-foreground">{line.name}</p><p className="text-xs text-muted-foreground">{line.repeatSourceId ? "Existing Profile / Additional Cards" : line.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p>
+                          <p className="font-medium text-foreground">{line.name}</p><p className="text-xs text-muted-foreground">{purchaseConfigurationLabel(line.profileConfiguration, line.cardType, line.repeatSourceId)}</p>
+                          {line.cardType === "Review" && <p className="text-xs text-muted-foreground">{line.qty} Physical {line.qty === 1 ? "Card" : "Cards"} · {line.profileConfiguration === "SHARED" ? 1 : line.qty} Review {line.profileConfiguration === "SHARED" || line.qty === 1 ? "Destination" : "Destinations"}</p>}
                           <p className="text-xs text-muted-foreground">
                             {line.cardType} · {line.color.name}
                             {line.pricingTier ? ` · ${line.pricingTier} price` : ""}

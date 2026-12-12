@@ -17,6 +17,7 @@ import { PLAN_ACCENT, PLAN_BY_CARD_TYPE } from "@/components/admin/PlanTypeBadge
 import { cn } from "@/lib/utils"
 import type { NfcCard, CardType, CardStatus } from "@/types"
 import { ReviewCardProgrammingLink } from "@/components/common/ReviewCardProgrammingLink"
+import { OrderCardAssignment } from "@/components/admin/OrderCardAssignment"
 
 // Existing Custom inventory plus the separately purchased Google Review product.
 const CARD_TYPE_ORDER: CardType[] = ["Custom", "Review"]
@@ -54,12 +55,19 @@ export function CardFormDialog({
   onOpenChange,
   card,
   onSubmit,
+  initialOrderId,
+  profileId,
+  recipientId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   card?: NfcCard | null
   onSubmit: (values: CardFormValues) => void
+  initialOrderId?: string
+  profileId?: string
+  recipientId?: string
 }) {
+  const [formMode, setFormMode] = useState<"inventory" | "order">(initialOrderId || profileId ? "order" : "inventory")
   const [values, setValues] = useState<CardFormValues>(emptyValues())
   const [dragOverTarget, setDragOverTarget] = useState(false)
 
@@ -88,13 +96,20 @@ export function CardFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto", !card && formMode === "order" ? "sm:max-w-2xl" : "sm:max-w-lg")}>
         <DialogHeader>
           <DialogTitle>{card ? "Edit NFC Card" : "Add NFC Card"}</DialogTitle>
           <DialogDescription>
             {card ? "Update this card's details." : "Register a new NFC card in inventory."}
           </DialogDescription>
         </DialogHeader>
+
+        {!card && <div className="grid grid-cols-2 gap-2">
+          <Button type="button" className="h-auto min-h-9 whitespace-normal px-2 py-2 text-xs sm:text-sm" variant={formMode === "inventory" ? "default" : "outline"} onClick={() => setFormMode("inventory")}>Add to Inventory</Button>
+          <Button type="button" className="h-auto min-h-9 whitespace-normal px-2 py-2 text-xs sm:text-sm" variant={formMode === "order" ? "default" : "outline"} onClick={() => setFormMode("order")}>Assign Against Order</Button>
+        </div>}
+
+        {!card && formMode === "order" ? <OrderCardAssignment initialOrderId={initialOrderId} profileId={profileId} recipientId={recipientId} /> : <>
 
         <div className="grid max-h-[65vh] grid-cols-1 gap-4 overflow-y-auto px-1 py-1 sm:grid-cols-2">
           {card?.cardType === "Review" && card.customerId && card.status !== "Unassigned" && <div className="sm:col-span-2"><ReviewCardProgrammingLink url={card.programmingUrl} showQr={card.status === "Assigned" || card.status === "Active"} /></div>}
@@ -208,7 +223,7 @@ export function CardFormDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex flex-col gap-1.5">
+          {card && <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="nf-customer">Assign to Customer</Label>
               {values.customerEmail && (
@@ -227,7 +242,7 @@ export function CardFormDialog({
               onChange={(email, recipientId) => setValues((previous) => ({ ...previous, customerEmail: email, recipientId }))}
               placeholder="Unassigned"
             />
-          </div>
+          </div>}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="nf-status">Status</Label>
             <Select value={values.status} onValueChange={(v) => set("status", v as CardStatus)}>
@@ -235,7 +250,7 @@ export function CardFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CARD_STATUSES.map((s) => (
+                {CARD_STATUSES.filter((status) => card || !["Assigned", "Active"].includes(status)).map((s) => (
                   <SelectItem key={s} value={s}>
                     {s}
                   </SelectItem>
@@ -264,6 +279,7 @@ export function CardFormDialog({
           </Button>
           <Button onClick={() => onSubmit(values)}>{card ? "Save Changes" : "Add Card"}</Button>
         </DialogFooter>
+        </>}
       </DialogContent>
     </Dialog>
   )

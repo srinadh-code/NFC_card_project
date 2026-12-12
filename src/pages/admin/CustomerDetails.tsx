@@ -241,12 +241,12 @@ export default function AdminCustomerDetails() {
                   <div>
                     <p className="font-medium">{customer.name}</p>
                     <a
-                      href={`/u/${customer.username}`}
+                      href={customer.profileUrl ?? `/u/${customer.username}`}
                       target="_blank"
                       rel="noreferrer"
                       className="text-sm text-primary hover:underline"
                     >
-                      {window.location.host}/u/{customer.username}
+                      {customer.profileUrl ?? `${window.location.origin}/u/${customer.username}`}
                     </a>
                   </div>
                   <StatusBadge status={customer.profileStatus} className="ml-auto" />

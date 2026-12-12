@@ -53,6 +53,11 @@ export interface Customer {
 }
 
 export interface NfcCard {
+  profileId?: string | null
+  configuration?: "INDIVIDUAL" | "SHARED" | "EXISTING" | "UNASSIGNED" | "NOT_APPLICABLE" | "LEGACY" | "REVIEW_INDIVIDUAL" | "REVIEW_SHARED"
+  groupKey?: string
+  orderId?: string | null
+  orderNumber?: string | null
   id: string // NFC1001
   uid: string // 04AABBCC0001
   serialNumber: string
@@ -260,6 +265,7 @@ export interface Service {
 }
 
 export interface Profile {
+  profileUrl?: string | null
   id: string // PRO001
   customerId: string
   username: string

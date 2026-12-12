@@ -66,7 +66,7 @@ test("an empty eligibility response stays empty instead of falling back to the f
 
 function renderCards(cards) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  client.setQueryData(["admin-cards", 1, "", "All"], { data: cards, count: cards.length, page: 1, numPages: 1 })
+  client.setQueryData(["admin-cards", 1, "", "All", "All"], { data: cards, count: cards.length, page: 1, numPages: 1 })
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
       createElement(MemoryRouter, null, createElement(Cards)),
@@ -84,7 +84,7 @@ test("NFC table displays linked customer emails beside duplicate names and a das
     { ...base, id: "103", uid: "UID-3", customerId: null, customerName: null, customerEmail: null, status: "Unassigned" },
   ])
   const headings = [...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/gs)].map((match) => match[1])
-  assert.deepEqual(headings, ["Card ID", "Card UID", "Type", "Customer", "Customer Email", "Status", "Activated On", "Actions"])
+  assert.deepEqual(headings, ["Card ID", "Card UID", "Type", "Customer", "Customer Email", "Configuration", "Profile ID", "Status", "Activated On", "Actions"])
   const rows = [...html.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gs)].slice(1)
   const cells = rows.map((row) => [...row[1].matchAll(/<td\b[^>]*>(.*?)<\/td>/gs)].map((cell) => cell[1]))
   assert.deepEqual(cells.map((row) => [row[0], row[3], row[4]]), [
@@ -92,6 +92,6 @@ test("NFC table displays linked customer emails beside duplicate names and a das
   ])
 })
 
-test("empty NFC table spans all eight columns", () => {
-  assert.match(renderCards([]), /colSpan="8"[^>]*>No cards found\./)
+test("empty NFC table spans all ten columns", () => {
+  assert.match(renderCards([]), /colSpan="10"[^>]*>No cards found\./)
 })

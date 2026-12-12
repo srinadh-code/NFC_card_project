@@ -1,3 +1,4 @@
+import { purchaseConfigurationLabel } from "@/lib/api"
 import { OrderRecipientsTable } from "@/components/admin/OrderRecipientsTable"
 import { StatusBadge } from "@/components/admin/StatusBadge"
 import { formatCurrency, formatDate } from "@/lib/mock-api"
@@ -45,7 +46,7 @@ export function OrderDetailsView({ order }: { order: Order }) {
       <section className="space-y-2 rounded-xl border p-4 text-sm" aria-label="Purchased cards">
         {order.items.map((item, index) => <div key={index}>
           <p className="font-medium">{item.name} × {item.qty}</p>
-          <p className="text-muted-foreground">{item.repeatSourceId ? "Existing Profile / Additional Cards" : item.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p>
+          <p className="text-muted-foreground">{purchaseConfigurationLabel(item.profileConfiguration, item.cardType, item.repeatSourceId)}</p>
         </div>)}
       </section>
       <section className="min-w-0 space-y-3" aria-label="Order recipients">

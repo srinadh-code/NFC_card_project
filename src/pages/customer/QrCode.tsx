@@ -14,8 +14,7 @@ import { ErrorState } from "@/components/customer/ErrorState"
 import { ProfileNotReady } from "@/components/customer/ProfileNotReady"
 import { useEnsuredProfile } from "@/hooks/use-ensured-profile"
 import { downloadQrPng, downloadQrSvg, downloadQrPdf, shareOrCopyLink } from "@/components/customer/qr-utils"
-import { qrApi, ordersApi } from "@/lib/api"
-import { customerOrderKeys } from "@/lib/customer-order-queries"
+import { qrApi } from "@/lib/api"
 import { populateQrPrintDocument } from "@/lib/qr-print"
 
 function printQr(dataUrl: string, title: string) {
@@ -50,21 +49,7 @@ export default function CustomerQrCode() {
     enabled: Boolean(customer && profile),
   })
 
-  // Same query MyCard.tsx uses for its own order lookups — sharing the key
-  // means this is a cache hit (no extra request) whenever that page has
-  // already been visited this session.
-  const ordersQuery = useQuery({
-    queryKey: customerOrderKeys.page(customer?.id),
-    queryFn: () => ordersApi.list(1),
-    enabled: Boolean(customer),
-  })
   const review = useGoogleReview()
-  // Same real-order check as above, for the NEXORA Custom NFC card instead
-  // — gates whether Profile Templates below can actually be selected (the
-  // templates themselves stay visible as a preview either way).
-  const hasCustomCard = (ordersQuery.data?.items ?? []).some(
-    (order) => order.status !== "CANCELLED" && order.items.some((item) => item.card_type === "CUSTOM"),
-  )
 
   const regenerateMutation = useMutation({
     mutationFn: qrApi.regenerate,
@@ -103,11 +88,11 @@ export default function CustomerQrCode() {
   }
 
   const { username, fullName } = profile
-  const prettyUrl = `${window.location.host}/u/${username}`
   // The backend's stored QR encodes this exact URL (with a `?src=qr`
   // tracking marker) — every export format below is generated from it, so
   // scanning any of them (PNG, SVG, PDF, print) records a real QR_SCAN.
-  const realUrl = qrQuery.data?.target_url ?? `${window.location.origin}/u/${username}`
+  const realUrl = qrQuery.data?.target_url ?? profile.profileUrl ?? `${window.location.origin}/u/${username}`
+  const prettyUrl = realUrl.replace(/^https?:\/\//, "").split("?")[0]
   const isLoading = qrQuery.isLoading
   const qrDataUrl = qrQuery.data?.image ?? null
 
@@ -160,7 +145,7 @@ export default function CustomerQrCode() {
         </p>
       </div>
 
-      <ProfileTemplatesSection profile={profile} unlocked={hasCustomCard} />
+      <ProfileTemplatesSection profile={profile} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="rounded-2xl">

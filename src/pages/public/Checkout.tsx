@@ -1,3 +1,4 @@
+import { purchaseConfigurationLabel } from "@/lib/api"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -619,7 +620,7 @@ export default function Checkout() {
             {lines.map((l) => (
               <div key={l.lineId} className="flex justify-between text-muted-foreground">
                 <span>
-                  {l.name} × {l.qty}<span className="block text-xs">{l.repeatSourceId ? "Existing Profile / Additional Cards" : l.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
+                  {l.name} × {l.qty}<span className="block text-xs">{purchaseConfigurationLabel(l.profileConfiguration, l.cardType, l.repeatSourceId)}</span>
                   {l.discountAmount ? <span className="ml-1 text-xs text-success">(offer applied)</span> : null}
                 </span>
                 <span className="text-foreground">

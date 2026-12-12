@@ -1,3 +1,4 @@
+import { purchaseConfigurationLabel } from "@/lib/api"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, Navigate, useNavigate } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -745,7 +746,7 @@ export function GuestCheckout() {
             {lines.map((l) => (
               <div key={l.lineId} className="flex justify-between gap-3 text-muted-foreground">
                 <span>
-                  {l.name} × {l.qty}<span className="block text-xs">{l.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
+                  {l.name} × {l.qty}<span className="block text-xs">{purchaseConfigurationLabel(l.profileConfiguration, l.cardType)}</span>
                 </span>
                 <span className="text-foreground">{formatCurrency((l.finalPrice ?? l.price) * l.qty, settings.currency)}</span>
               </div>

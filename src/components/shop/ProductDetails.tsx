@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react"
-import { CheckCircle2, ChevronLeft, ChevronRight, Loader2, Minus, Palette, Plus, ShoppingCart, Zap } from "lucide-react"
+import { Building2, Store, Users, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Minus, Palette, Plus, ShoppingCart, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ProductImage } from "@/components/shop/ProductImage"
@@ -56,7 +56,8 @@ export function ProductDetails({
 }: ProductDetailsProps) {
   const [qty, setQty] = useState(1)
   const [mode, setMode] = useState<"INDIVIDUAL" | "SHARED">("INDIVIDUAL")
-  const shared = Boolean(existingProfileName) || mode === "SHARED" && product.card_type !== "REVIEW"
+  const isReview = product.card_type === "REVIEW"
+  const shared = Boolean(existingProfileName) || mode === "SHARED"
   const offers = activeOffers(product).filter((offer) => offer.min_quantity <= MAX_CARD_QTY)
   const selectedOffer = offerForQuantity(product, qty)
   const unitPrice = unitPriceFor(product, qty)
@@ -157,17 +158,9 @@ export function ProductDetails({
             </div>
           )}
 
-          {!existingProfileName && product.card_type !== "REVIEW" && <fieldset className="space-y-2">
-            <legend className="mb-2 text-sm font-semibold">Select Profile Configuration</legend>
-            {(["INDIVIDUAL", "SHARED"] as const).map((value) => <label key={value} className={cn("flex cursor-pointer gap-3 rounded-xl border p-3", mode === value ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card")}>
-              <input type="radio" name={`profile-${product.slug}`} value={value} checked={mode === value} onChange={() => setMode(value)} className="mt-1 accent-primary" />
-              <span><span className="block text-sm font-semibold">{value === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
-              <span className="text-xs text-muted-foreground">{value === "SHARED" ? "Multiple NFC cards connected to one company profile and one recipient email." : "Each card has a separate digital profile and recipient email."}</span></span>
-            </label>)}
-          </fieldset>}
           <div>
             <label htmlFor={`qty-${product.slug}`} className="mb-2 block text-sm font-semibold text-foreground">
-              Quantity
+              {existingProfileName || product.card_type === "REVIEW" ? "Quantity" : "Select Quantity"}
             </label>
             <div className="flex items-center gap-2">
               <Button
@@ -204,10 +197,71 @@ export function ProductDetails({
             </div>
           </div>
 
-          <div aria-live="polite" className="rounded-2xl border border-border bg-secondary/60 p-4 text-sm">
-            <dl className="mb-3 space-y-1">
+        </div>
+
+        {features.length > 0 && (
+          <aside className={cn(panelClass, "h-fit p-5 lg:col-span-3")} aria-label="Features">
+            <ul className="space-y-3.5">
+              {features.map((feature, i) => {
+                const Icon = feature.icon ? resolveIcon(feature.icon) : CheckCircle2
+                return (
+                  <li key={feature.id ?? i} className="flex items-start gap-3 text-sm font-medium text-foreground">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="pt-1">{feature.label}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </aside>
+        )}
+      </div>
+
+      <div className={cn(
+        "grid items-start gap-6 border-t border-border pt-6",
+        !existingProfileName && "md:grid-cols-2",
+      )}>
+          {!existingProfileName && (
+            <fieldset className="min-w-0 space-y-3">
+              <legend className="mb-3 px-0 text-sm font-semibold text-foreground">{product.card_type === "REVIEW" ? "Select Review Configuration" : "Select Profile Configuration"}</legend>
+              {(["INDIVIDUAL", "SHARED"] as const).map((value) => {
+                const Icon = value === "SHARED" ? Building2 : isReview ? Store : Users
+                const profiles = value === "SHARED" ? 1 : qty
+                return (
+                  <label key={value} className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors focus-within:ring-2 focus-within:ring-green-600 focus-within:ring-offset-2 focus-within:ring-offset-background",
+                    mode === value
+                      ? "border-green-600 bg-green-50 dark:border-green-500 dark:bg-green-500/10"
+                      : "border-border bg-card hover:border-green-600/50",
+                  )}>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start gap-2 text-sm font-semibold text-foreground">
+                        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-green-700 dark:text-green-400" />
+                        {product.card_type === "REVIEW" ? value === "SHARED" ? "Shared Business Review" : "Individual Review Cards" : value === "SHARED" ? "One Shared Business Profile" : "Separate Individual Profiles"}
+                      </span>
+                      <span className="mt-2 block text-xs leading-relaxed text-muted-foreground">
+                        {product.card_type === "REVIEW" ? value === "SHARED" ? "All cards open the same Google Review page." : "Separate businesses or recipients." : value === "SHARED" ? "All cards connect to one common company profile." : "Each card connects to a different person's digital profile."}
+                      </span>
+                      <span className={cn("text-xs font-semibold text-green-700 dark:text-green-400", isReview ? "mt-4 block border-t border-border pt-4" : "mt-2 inline-block rounded-md bg-green-600/10 px-2 py-1")}>
+                        {qty} {qty === 1 ? "Card" : "Cards"} = {profiles} {product.card_type === "REVIEW" ? profiles === 1 ? "Review Destination" : "Review Destinations" : profiles === 1 ? "Profile" : "Profiles"}
+                      </span>
+                    </span>
+                    <input type="radio" name={`profile-${product.slug}`} value={value} checked={mode === value} onChange={() => setMode(value)} className="mt-0.5 size-4 shrink-0 accent-green-600 dark:accent-green-500" />
+                  </label>
+                )
+              })}
+            </fieldset>
+          )}
+
+        <div className={cn("min-w-0 space-y-4", isReview && "rounded-2xl border border-border bg-card p-4 sm:p-5")}>
+          <div aria-live="polite" className={cn("text-sm", isReview ? "space-y-4" : "rounded-2xl border border-border bg-secondary/60 p-4")}>
+            {!existingProfileName && <h3 className="mb-3 font-semibold text-foreground">Order Summary</h3>}
+            <dl className={cn("mb-3 space-y-3 [&>div]:gap-3 [&_dt]:text-muted-foreground [&_dd]:text-right [&_dd]:font-semibold", isReview && "border-b border-border pb-5")}>
               <div className="flex justify-between"><dt>{existingProfileName ? "Additional Physical NFC Cards" : "Physical NFC Cards"}</dt><dd>{qty}</dd></div>
-              <div className="flex justify-between"><dt>{existingProfileName ? "Existing Digital Profiles" : "Digital Profiles"}</dt><dd>{product.card_type === "REVIEW" ? 0 : shared ? 1 : qty}</dd></div>
+              {!existingProfileName && product.card_type !== "REVIEW" && <div className="flex justify-between"><dt>Profile Configuration</dt><dd>{shared ? "Shared Business" : "Separate Individual"}</dd></div>}
+              <div className="flex justify-between"><dt>{existingProfileName ? "Existing Digital Profiles" : product.card_type === "REVIEW" ? "Digital Profiles" : "Digital Profiles Required"}</dt><dd>{product.card_type === "REVIEW" ? 0 : shared ? 1 : qty}</dd></div>
+              {product.card_type === "REVIEW" && <div className="flex justify-between"><dt>Review Destinations</dt><dd>{shared ? 1 : qty}</dd></div>}
               <div className="flex justify-between"><dt>Recipient Emails Required</dt><dd>{shared ? 1 : qty}</dd></div>
               {existingProfileName && <><div className="flex justify-between"><dt>New Digital Profiles</dt><dd>0</dd></div><div className="flex justify-between"><dt>New Customer Accounts</dt><dd>0</dd></div></>}
             </dl>
@@ -218,10 +272,11 @@ export function ProductDetails({
               </span>
               <span className="text-lg font-bold text-foreground">{money(total)}</span>
             </div>
-            {saving > 0 && <p className="mt-1 text-right text-xs font-semibold text-success">You save {money(saving)}</p>}
+            {saving > 0 && (isReview ? <p className="flex justify-between gap-3 text-xs font-semibold text-success"><span>Total savings</span><span>{money(saving)}</span></p> : <p className="mt-1 text-right text-xs font-semibold text-success">You save {money(saving)}</p>)}
+            {isReview && <div className="flex items-center justify-between gap-3 border-t border-border pt-4 font-semibold"><span>Total</span><span className="text-lg text-green-700 dark:text-green-400">{money(total)}</span></div>}
           </div>
 
-          <div className={cn("grid gap-3", existingProfileName ? "grid-cols-1" : "grid-cols-2")}>
+          <div className={cn("grid gap-3", existingProfileName || isReview ? "grid-cols-1" : "grid-cols-2")}>
             {!existingProfileName && <Button
               size="lg"
               variant="outline"
@@ -245,24 +300,6 @@ export function ProductDetails({
           {preview && <p className="text-xs text-muted-foreground">Preview — buttons are disabled.</p>}
           {extra}
         </div>
-
-        {features.length > 0 && (
-          <aside className={cn(panelClass, "h-fit p-5 lg:col-span-3")} aria-label="Features">
-            <ul className="space-y-3.5">
-              {features.map((feature, i) => {
-                const Icon = feature.icon ? resolveIcon(feature.icon) : CheckCircle2
-                return (
-                  <li key={feature.id ?? i} className="flex items-start gap-3 text-sm font-medium text-foreground">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Icon className="size-4" />
-                    </span>
-                    <span className="pt-1">{feature.label}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          </aside>
-        )}
       </div>
 
       {product.full_description && (

@@ -57,7 +57,7 @@ export function BulkRecipientFields({
         {Array.from({ length: count }, (_, index) => (
           <div key={index} className="rounded-xl border bg-background/60 p-4">
             {recipients[index]?.repeat_source_id && <p className="mb-3 text-sm font-semibold">Existing Profile: {recipients[index].profile_name ?? recipients[index].full_name} — recipient details are fixed for this purchase.</p>}
-            {recipients[index]?.profile_configuration === "SHARED" && <p className="mb-3 rounded-lg bg-primary/10 p-3 text-sm text-foreground">Shared Business Profile — Profile Owner / Manager. All selected NFC cards will be linked to this single digital profile and recipient account.</p>}
+            {recipients[index]?.profile_configuration === "SHARED" && <p className="mb-3 rounded-lg bg-primary/10 p-3 text-sm text-foreground">{recipients[index]?.card_type === "REVIEW" ? "Shared Business Review - Business Owner / Manager. All selected Google Review Cards will be linked to this single recipient account and common Google Review destination." : "Shared Business Profile — Profile Owner / Manager. All selected NFC cards will be linked to this single digital profile and recipient account."}</p>}
             <p className="mb-3 text-sm font-medium text-foreground">Recipient {index + 1}{recipients[index]?.card_type && <> · {recipients[index].card_type === "REVIEW" ? "Google Review Card" : "Digital Business Card"}</>}</p>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">

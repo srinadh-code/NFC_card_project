@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import { Link } from "react-router-dom"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Search, Plus, Eye, Pencil, Ban, CheckCircle2, ExternalLink } from "lucide-react"
@@ -22,11 +23,24 @@ import {
 } from "@/components/ui/dialog"
 import { StatusBadge } from "@/components/admin/StatusBadge"
 import { TablePagination } from "@/components/admin/TablePagination"
-import { ApiError, adminProfileApi, adminCustomerApi } from "@/lib/api"
+import { ApiError, adminProfileApi, adminCustomerApi, fulfilmentConfiguration, type AdminManagedProfile } from "@/lib/api"
+import { CopyLink } from "@/components/common/CopyLink"
+import { AssignedCardsProgramming } from "@/components/admin/AssignedCardsProgramming"
 import { formatDate } from "@/lib/mock-api"
 import type { Profile } from "@/types"
 
 const PAGE_SIZE = 10
+
+function assignmentLink(profile: AdminManagedProfile, entry?: NonNullable<AdminManagedProfile["fulfilment"]>["orders"][number]) {
+  const qs = new URLSearchParams({ assign: "1", profile: profile.id })
+  const pending = profile.fulfilment?.orders.filter((order) => order.remaining > 0) ?? []
+  const target = entry ?? (new Set(pending.map((order) => order.id)).size === 1 ? pending[0] : undefined)
+  if (target) {
+    qs.set("order", String(target.id))
+    if (target.recipient_id != null) qs.set("recipient", String(target.recipient_id))
+  }
+  return `/admin/cards?${qs}`
+}
 
 export default function AdminProfiles() {
   const queryClient = useQueryClient()
@@ -35,7 +49,7 @@ export default function AdminProfiles() {
   const [page, setPage] = useState(1)
   const [addOpen, setAddOpen] = useState(false)
   const [selectedCustomerId, setSelectedCustomerId] = useState("")
-  const [viewing, setViewing] = useState<Profile | null>(null)
+  const [viewingSnapshot, setViewing] = useState<AdminManagedProfile | null>(null)
   const [editing, setEditing] = useState<Profile | null>(null)
   const [editValues, setEditValues] = useState({
     fullName: "",
@@ -47,10 +61,12 @@ export default function AdminProfiles() {
   })
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["admin-profiles", search],
-    queryFn: () => adminProfileApi.list({ search: search || undefined }),
+    queryKey: ["admin-profiles", search, page],
+    queryFn: () => adminProfileApi.list({ search: search || undefined, page }),
   })
   const profiles = data?.data ?? []
+  const detail = useQuery({ queryKey: ["admin-profile", viewingSnapshot?.id], queryFn: () => adminProfileApi.detail(viewingSnapshot!.id), enabled: Boolean(viewingSnapshot) })
+  const viewing = detail.data ?? viewingSnapshot
 
   // Every customer already has a profile from registration — this dialog
   // only matters for the rare legacy account that predates that, so a
@@ -61,7 +77,7 @@ export default function AdminProfiles() {
   })
   const customers = customerPage?.data ?? []
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["admin-profiles"] })
+  const invalidate = () => queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith("admin-profile") })
 
   // AdminProfileSerializer doesn't expose the underlying user id (only the
   // profile's own pk, which lives in a separate id space) — email is the
@@ -118,26 +134,15 @@ export default function AdminProfiles() {
     }
   }, [editing])
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return profiles
-    return profiles.filter(
-      (p) =>
-        p.fullName.toLowerCase().includes(q) ||
-        p.username.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q),
-    )
-  }, [profiles, search])
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, data?.numPages ?? 1)
+  const pageItems = profiles
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
-          <p className="text-sm text-muted-foreground">{profiles.length} digital profiles</p>
+          <p className="text-sm text-muted-foreground">{data?.count ?? 0} digital profiles</p>
         </div>
         <Button onClick={() => setAddOpen(true)}>
           <Plus /> Add Profile
@@ -182,6 +187,10 @@ export default function AdminProfiles() {
                     <TableHead>Profile ID</TableHead>
                     <TableHead>Customer</TableHead>
                     <TableHead>Profile Link</TableHead>
+                    <TableHead>Configuration</TableHead>
+                    <TableHead>Purchased</TableHead>
+                    <TableHead>Assigned</TableHead>
+                    <TableHead>Remaining</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Created On</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -202,7 +211,7 @@ export default function AdminProfiles() {
                       </TableCell>
                       <TableCell>
                         <a
-                          href={`/u/${p.username}`}
+                          href={p.profileUrl ?? `/u/${p.username}`}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-primary hover:underline"
@@ -210,12 +219,17 @@ export default function AdminProfiles() {
                           /u/{p.username} <ExternalLink className="size-3" />
                         </a>
                       </TableCell>
+                      <TableCell className="max-w-48 whitespace-normal text-xs">{p.fulfilment?.configurations.map((value) => fulfilmentConfiguration(value)).join(" / ") || "No eligible purchases"}</TableCell>
+                      <TableCell>{p.fulfilment?.purchased ?? 0}</TableCell>
+                      <TableCell>{p.fulfilment?.assigned ?? 0}</TableCell>
+                      <TableCell>{p.fulfilment?.remaining ?? 0}</TableCell>
                       <TableCell>
                         <StatusBadge status={p.status} />
                       </TableCell>
                       <TableCell className="text-muted-foreground">{formatDate(p.createdOn)}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
+                          <Button asChild variant="outline" size="sm"><Link to={assignmentLink(p)}>Manage NFC Cards</Link></Button>
                           <Button variant="ghost" size="icon" onClick={() => setViewing(p)} title="View">
                             <Eye className="size-4" />
                           </Button>
@@ -245,7 +259,7 @@ export default function AdminProfiles() {
                   ))}
                   {pageItems.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
                         No profiles found.
                       </TableCell>
                     </TableRow>
@@ -259,7 +273,7 @@ export default function AdminProfiles() {
             page={page}
             totalPages={totalPages}
             onPageChange={setPage}
-            totalItems={filtered.length}
+            totalItems={data?.count ?? 0}
             pageSize={PAGE_SIZE}
           />
         </CardContent>
@@ -309,7 +323,7 @@ export default function AdminProfiles() {
 
       {/* View Profile */}
       <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           {viewing && (
             <>
               <DialogHeader>
@@ -317,6 +331,7 @@ export default function AdminProfiles() {
                 <DialogDescription>@{viewing.username}</DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between text-sm"><span>Profile ID: {viewing.id}</span><StatusBadge status={viewing.status} /></div>
                 <div className="flex items-center gap-3">
                   <Avatar className="size-14">
                     <AvatarImage src={viewing.avatar} alt={viewing.fullName} />
@@ -330,6 +345,25 @@ export default function AdminProfiles() {
                     <p className="text-sm text-muted-foreground">{viewing.phone}</p>
                   </div>
                 </div>
+                {detail.isPending && <p role="status" className="text-sm text-muted-foreground">Refreshing fulfilment information…</p>}
+                {detail.isError && <div role="alert"><p className="text-sm text-destructive">Could not refresh profile details.</p><Button variant="outline" size="sm" onClick={() => detail.refetch()}>Retry</Button></div>}
+                {viewing.fulfilment?.public_url ? <CopyLink url={viewing.fulfilment.public_url} label="Public Profile URL" copyLabel="Copy Profile URL" openLabel="Open Profile" /> : <a className="break-all text-primary hover:underline" href={`/u/${viewing.username}`} target="_blank" rel="noreferrer">/u/{viewing.username}</a>}
+                {viewing.fulfilment && <>
+                  <p className="text-sm font-medium">{viewing.fulfilment.configurations.map((value) => fulfilmentConfiguration(value)).join(" / ") || "No eligible purchases"}</p>
+                  <div className="grid grid-cols-3 gap-3 rounded-xl bg-primary/5 p-4 text-center">
+                    {[["Purchased", viewing.fulfilment.purchased], ["Assigned", viewing.fulfilment.assigned], ["Remaining", viewing.fulfilment.remaining]].map(([label, count]) => <div key={label}><p className="text-xl font-semibold">{count}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
+                  </div>
+                  <p className="text-sm">This profile has {viewing.fulfilment.purchased} purchased physical NFC cards. {viewing.fulfilment.remaining} cards are remaining to be assigned.</p>
+                  <Button asChild><Link to={assignmentLink(viewing)}>Manage NFC Card Assignment</Link></Button>
+                  <h3 className="mt-2 font-semibold">Associated Orders</h3>
+                  {viewing.fulfilment.orders.map((order) => <div key={`${order.id}:${order.item_id}`} className="space-y-2 rounded-xl border p-3 text-sm">
+                    <Link className="font-semibold text-primary hover:underline" to={`/admin/orders?order=${order.id}`}>{order.order_number}</Link>
+                    <p>{order.product_name} · {fulfilmentConfiguration(order.configuration)}</p>
+                    <p className="text-muted-foreground">Purchased: {order.purchased} · Assigned: {order.assigned} · Remaining: {order.remaining}</p>
+                    {order.remaining > 0 && <Button asChild size="sm" variant="outline"><Link to={assignmentLink(viewing, order)}>Assign Remaining Cards</Link></Button>}
+                  </div>)}
+                  <AssignedCardsProgramming cards={viewing.fulfilment.cards} />
+                </>}
                 <p className="text-sm text-muted-foreground">{viewing.bio}</p>
                 <div>
                   <p className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Social Links</p>

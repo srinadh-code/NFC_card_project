@@ -23,6 +23,8 @@ export function useEnsuredProfile() {
 
   const query = useQuery({
     queryKey: ["profile-me"],
+    // An admin may have allocated a card since the previous dashboard page.
+    refetchOnMount: "always",
     queryFn: async () => {
       try {
         const profile = await profileApi.getMine()

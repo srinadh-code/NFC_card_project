@@ -23,15 +23,15 @@ function message(error: unknown) {
   return error instanceof ApiError ? fieldErrorMessage(error.errors, "google_review_url") || fieldErrorMessage(error.errors, "business_name") || error.message : "We couldn't save these settings. Please try again."
 }
 
-function GoogleReviewContent({ workspace }: { workspace: GoogleReviewWorkspace }) {
+function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace: GoogleReviewWorkspace; onSelectGroup: (id: string) => void; groupId?: string }) {
   const customer = useCustomerAuthStore((state) => state.customer)
   const queryClient = useQueryClient()
   const [businessName, setBusinessName] = useState(workspace.business_name)
   const [reviewUrl, setReviewUrl] = useState(workspace.google_review_url)
   const [qrResult, setQrResult] = useState({ url: "", image: "", error: false })
   const [busy, setBusy] = useState(false)
-  const qrCard = ["ACTIVE", "ASSIGNED"].flatMap((status) => workspace.cards.filter((card) => card.status === status)).find((card) => safeProgrammingUrl(card.programming_url))
-  const programmingUrl = qrCard ? safeProgrammingUrl(qrCard.programming_url) : null
+  const qrCard = ["ACTIVE", "ASSIGNED"].flatMap((status) => workspace.cards.filter((card) => card.status === status)).find((card) => safeProgrammingUrl(card.programming_url, import.meta.env.DEV))
+  const programmingUrl = qrCard ? safeProgrammingUrl(qrCard.programming_url, import.meta.env.DEV) : null
   const ready = workspace.configured && Boolean(programmingUrl)
   const qrUrl = ready ? programmingUrl : null
   const qrImage = qrResult.url === qrUrl ? qrResult.image : ""
@@ -45,9 +45,9 @@ function GoogleReviewContent({ workspace }: { workspace: GoogleReviewWorkspace }
   }, [qrUrl])
 
   const save = useMutation({
-    mutationFn: () => googleReviewApi.update({ business_name: businessName.trim(), google_review_url: reviewUrl.trim() }),
+    mutationFn: () => googleReviewApi.update({ business_name: businessName.trim(), google_review_url: reviewUrl.trim(), group_id: workspace.group_id }),
     onSuccess: (updated) => {
-      queryClient.setQueryData(googleReviewKey(customer?.id), updated)
+      queryClient.setQueryData(googleReviewKey(customer?.id, groupId), updated)
       setBusinessName(updated.business_name)
       setReviewUrl(updated.google_review_url)
       toast.success("Business settings saved.")
@@ -106,6 +106,7 @@ function GoogleReviewContent({ workspace }: { workspace: GoogleReviewWorkspace }
 
   return <div className="mx-auto max-w-5xl space-y-6">
     <div><h1 className="flex items-center gap-2 text-2xl font-bold"><Star className="size-6 text-primary" />Google Review</h1><p className="mt-1 text-muted-foreground">Manage your Google Maps business destination and NFC card in your existing account.</p></div>
+    {!!workspace.groups?.length && <div className="space-y-2"><Label htmlFor="review-group">Review destination</Label><select id="review-group" value={workspace.group_id} onChange={(event) => onSelectGroup(event.target.value)} className="w-full rounded-lg border bg-background p-3 text-foreground">{workspace.groups.map((group) => <option key={group.id} value={group.id}>{group.business_name || (group.configuration === "SHARED" ? "Shared Business Review" : "Individual Review Cards")} {group.order_number ? ` / ${group.order_number}` : ""} / {group.total_cards} {group.total_cards === 1 ? "Card" : "Cards"}</option>)}</select><p className="text-sm text-muted-foreground">{workspace.configuration === "SHARED" ? "All cards in this shared review group use the same Google Review destination." : "Configure the destination for this Review allocation."}</p></div>}
     <div className="grid gap-4 sm:grid-cols-3">
       {[["NFC taps", workspace.stats.taps], ["QR scans", workspace.stats.qr_scans], ["Total opens", workspace.stats.total]].map(([label, value]) => <Card key={label}><CardContent className="p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-bold">{value}</p></CardContent></Card>)}
     </div>
@@ -140,9 +141,10 @@ function GoogleReviewContent({ workspace }: { workspace: GoogleReviewWorkspace }
 }
 
 export default function GoogleReview() {
-  const query = useGoogleReview()
+  const [groupId, setGroupId] = useState<string>()
+  const query = useGoogleReview(groupId)
   if (query.isPending) return <div className="flex justify-center p-12"><Loader2 className="size-6 animate-spin" aria-label="Loading Google Review" /></div>
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />
   if (!query.data.eligible) return <div className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-card p-6"><h1 className="text-xl font-bold">Google Review Card</h1><p className="text-muted-foreground">This account has no Google Review card allocation. An order purchased for someone else belongs in your purchase history.</p><Button asChild><Link to="/shop">View cards</Link></Button><Button variant="outline" asChild><Link to="/purchaser/orders">My orders</Link></Button></div>
-  return <GoogleReviewContent workspace={query.data} />
+  return <GoogleReviewContent key={query.data.group_id ?? "legacy"} workspace={query.data} groupId={groupId} onSelectGroup={setGroupId} />
 }

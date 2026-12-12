@@ -118,6 +118,29 @@ test("review-only workspace shows real settings, pending physical assignment and
   assert.doesNotMatch(html, /Profile Templates|Google Review Card Active/)
 })
 
+test("shared workspace identifies the selected business group and saves only its destination", async (context) => {
+  const current = workspace({ group_id: "42", configuration: "SHARED", total_cards: 3,
+    groups: [{ id: "42", configuration: "SHARED", business_name: "Restaurant", order_number: "ORDER42", total_cards: 3 },
+      { id: "45", configuration: "SHARED", business_name: "Other business", order_number: "ORDER45", total_cards: 5 }] })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { gcTime: 0 } } })
+  client.setQueryData(["google-review", "7"], current)
+  context.after(() => { client.clear(); delete globalThis.__googleReviewMutationOptions })
+  globalThis.__googleReviewMutationOptions = []
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(GoogleReview))))
+  assert.match(html, /id="review-group"/)
+  assert.match(html, /value="42" selected=""/)
+  assert.match(html, /Other business/)
+  assert.match(html, /All cards in this shared review group use the same Google Review destination/)
+  globalThis.fetch = async (url, options) => {
+    assert.equal(JSON.parse(options.body).group_id, "42")
+    return Response.json({ success: true, data: current })
+  }
+  const save = globalThis.__googleReviewMutationOptions[0]
+  const updated = await save.mutationFn()
+  save.onSuccess(updated)
+  assert.equal(client.getQueryData(["google-review", "7"]).group_id, "42")
+})
+
 test("QR actions require a saved destination and actual assigned card public URL, with activation explained", () => {
   const programming = "https://cards.example/nfc/REVIEW-UID"
   const links = { scan_url: programming, qr_url: `${programming}?source=qr` }
@@ -149,8 +172,8 @@ test("review validation displays the backend field explanation beside the URL an
   assert.doesNotMatch(html, /Use the direct review link|listing does not open the review form/)
 })
 
-test("QR and copy actions never use localhost, missing assignment URLs, or another card's workspace URL", () => {
-  for (const programming of [null, "http://localhost:5173/nfc/REVIEW-UID", "https://127.0.0.1/nfc/REVIEW-UID"]) {
+test("QR and copy actions reject missing or unsafe assignment URLs and another card's workspace URL", () => {
+  for (const programming of [null, "http://external.example/nfc/REVIEW-UID", "https://192.168.0.1/nfc/REVIEW-UID"]) {
     const html = render(GoogleReview, workspace({ scan_url: "https://cards.example/nfc/OTHER", qr_url: "https://cards.example/nfc/OTHER?source=qr", cards: [card({ programming_url: programming, status: "ACTIVE" })] }))
     assert.doesNotMatch(html, /Copy NFC URL|Download NFC QR|>PNG<|href="[^"]*\/nfc\//)
     assert.match(html, /public NFC link is unavailable/)
@@ -485,6 +508,20 @@ test("programming QR preview and download encode the exact stable NFC URL used b
 test("programming URL display accepts server NFC URLs and rejects executable or malformed links", () => {
   for (const url of ["https://cards.example/nfc/UID", "https://cards.example/nfc/UID%2Fquoted"]) assert.equal(safeProgrammingUrl(url), url)
   for (const url of [null, undefined, "", "javascript:alert(1)", "http://localhost:5173/nfc/UID", "https://localhost/nfc/UID", "https://card.localhost/nfc/UID", "https://192.168.0.1/nfc/UID", "https://[::1]/nfc/UID", "https://cards.internal/nfc/UID", "https://cards.example:8443/nfc/UID", "http://external.example/nfc/UID", "https://owner@cards.example/nfc/UID", "https://cards.example/u/owner", "https://cards.example/nfc/UID?source=qr", "https://cards.example/nfc/UID#fragment"]) assert.equal(safeProgrammingUrl(url), null)
+})
+
+test("development programming links accept loopback ports while production keeps HTTPS public origins", () => {
+  for (const value of ["http://localhost:5174/nfc/UID", "http://127.0.0.1:5174/nfc/UID", "http://[::1]:5174/nfc/UID"]) {
+    assert.equal(safeProgrammingUrl(value, true), value)
+    assert.equal(safeProgrammingUrl(value, false), null)
+  }
+  for (const value of ["http://localhost.evil.example:5174/nfc/UID", "http://owner@localhost:5174/nfc/UID", "http://localhost:5174/nfc/UID?next=evil", "http://192.168.0.1:5174/nfc/UID", "http://localhost:5174/api/nfc/UID"]) {
+    assert.equal(safeProgrammingUrl(value, true), null)
+  }
+  const programming = "http://localhost:5174/nfc/REVIEW-UID"
+  const html = render(GoogleReview, workspace({ cards: [card({ programming_url: programming, status: "ACTIVE" })] }))
+  assert.match(html, /http:\/\/localhost:5174\/nfc\/REVIEW-UID/)
+  assert.match(html, /Copy NFC URL/)
 })
 
 test("purchaser and recipient dashboard switches follow server roles without exposing another recipient's tools", () => {

@@ -160,6 +160,10 @@ interface Envelope<T> {
   data?: T
   errors?: Record<string, unknown>
   pagination?: Pagination
+  inventory_summary?: InventorySummary
+  groups?: InventoryProfileGroup[]
+  matching_card_count?: number
+  profile_count?: number
 }
 
 // Keyed per area — an admin-tab refresh and a customer-tab refresh must
@@ -524,7 +528,7 @@ interface ApiProfile {
   address: string
   bio: string
   avatar: string
-  profile_url: string
+  profile_url: string | null
   status: "ACTIVE" | "SUSPENDED"
   profile_public: boolean
   show_in_search: boolean
@@ -563,7 +567,7 @@ interface ApiCustomerProfile {
   google_maps_url: string
   profile_image: string | null
   cover_image: string | null
-  profile_url: string
+  profile_url: string | null
   status: "ACTIVE" | "SUSPENDED"
   created_at: string
   updated_at: string
@@ -623,6 +627,7 @@ function toFrontendProfile(p: ApiProfile): Profile {
   for (const link of p.custom_links) customLinkIdCache.set(String(link.id), link.id)
 
   return {
+    profileUrl: p.profile_url,
     id: String(p.id),
     customerId: String(p.id),
     username: p.username,
@@ -1375,6 +1380,10 @@ export const nfcApi = {
 }
 
 export interface GoogleReviewWorkspace {
+  group_id?: string
+  configuration?: "INDIVIDUAL" | "SHARED"
+  total_cards?: number
+  groups?: { id: string; configuration: string; business_name: string; order_number: string | null; total_cards: number }[]
   eligible: boolean
   digital_access: boolean
   business_name: string
@@ -1387,8 +1396,8 @@ export interface GoogleReviewWorkspace {
 }
 
 export const googleReviewApi = {
-  get: () => request<GoogleReviewWorkspace>("/customer/google-review/"),
-  update: (body: { business_name: string; google_review_url: string }) =>
+  get: (groupId?: string) => request<GoogleReviewWorkspace>(`/customer/google-review/${groupId ? `?group_id=${encodeURIComponent(groupId)}` : ""}`),
+  update: (body: { business_name: string; google_review_url: string; group_id?: string }) =>
     request<GoogleReviewWorkspace>("/customer/google-review/", { method: "PATCH", body }),
 }
 
@@ -1399,6 +1408,11 @@ export const googleReviewApi = {
 interface ApiAdminNfcCard extends ApiNfcCard {
   customer_id: number | null
   customer_email: string | null
+  profile_id?: number | null
+  configuration?: NfcCard["configuration"]
+  group_key?: string
+  order_id?: number | null
+  order_number?: string | null
 }
 
 const CARD_TYPE_REVERSE_MAP: Record<NfcCard["cardType"], string> = {
@@ -1420,6 +1434,11 @@ function toFrontendAdminCard(c: ApiAdminNfcCard): NfcCard {
     ...toFrontendCard(c),
     customerId: c.customer_id !== null ? String(c.customer_id) : null,
     customerEmail: c.customer_email,
+    profileId: c.profile_id == null ? null : String(c.profile_id),
+    configuration: c.configuration,
+    groupKey: c.group_key,
+    orderId: c.order_id == null ? null : String(c.order_id),
+    orderNumber: c.order_number,
   }
 }
 
@@ -1454,9 +1473,152 @@ export interface AdminCardPage {
   count: number
   page: number
   numPages: number
+  summary?: InventorySummary
+  groups?: InventoryProfileGroup[]
+  matchingCardCount?: number
+  profileCount?: number
+}
+
+export type InventoryConfiguration = NonNullable<NfcCard["configuration"]>
+export const INVENTORY_CONFIGURATION_LABELS: Record<InventoryConfiguration, string> = {
+  INDIVIDUAL: "Individual Profile", SHARED: "Shared Business", EXISTING: "Existing Profile Purchase",
+  REVIEW_INDIVIDUAL: "Individual Review", REVIEW_SHARED: "Shared Business Review",
+  UNASSIGNED: "Unassigned Inventory", NOT_APPLICABLE: "Not Applicable", LEGACY: "Unknown / Legacy",
+}
+export interface InventorySummary { total: number; shared: number; individual: number }
+export interface InventoryProfileGroup {
+  key: string
+  profile_id: number | null
+  customer_name: string | null
+  customer_email: string | null
+  profile_url: string | null
+  total_cards: number
+  matching_cards: number
+  status_counts: Record<string, number>
+  matching_status_counts: Record<string, number>
+  configuration_counts: Partial<Record<InventoryConfiguration, number>>
+  matching_configuration_counts: Partial<Record<InventoryConfiguration, number>>
+}
+export interface InventoryFilters {
+  search?: string
+  status?: NfcCard["status"] | "All"
+  configuration?: InventoryConfiguration | "All"
+  groupKey?: string
+}
+export interface AdminInventoryGroupPage {
+  data: InventoryProfileGroup[]; count: number; numPages: number
+  summary?: InventorySummary; matchingCardCount: number; profileCount: number
+}
+
+function inventoryFilterParams(params: InventoryFilters) {
+  const qs = new URLSearchParams()
+  if (params.search) qs.set("search", params.search)
+  if (params.status && params.status !== "All") qs.set("status", CARD_STATUS_REVERSE_MAP[params.status])
+  if (params.configuration && params.configuration !== "All") qs.set("configuration", params.configuration)
+  if (params.groupKey) qs.set("group_key", params.groupKey)
+  return qs
+}
+
+export interface FulfilmentCard {
+  card_type?: string
+  configuration?: string
+  review_group?: string | null
+  id: number
+  uid: string
+  serial_number: string
+  status: string
+  programmed_at: string | null
+  programming_url: string | null
+  recipient_name: string
+  profile_id: number | null
+  profile_url: string | null
+  profile_path: string | null
+  order_id: number
+  order_number: string
+}
+
+export interface FulfilmentGroup {
+  id: number
+  product_name: string
+  card_type: string
+  color: string
+  configuration: "INDIVIDUAL" | "SHARED" | "EXISTING"
+  purchased: number
+  assigned: number
+  remaining: number
+  programmed: number
+  programming_remaining: number
+  digital_profiles: number
+  review_destinations?: number
+  valid: boolean
+  slots: {
+    id: number; name: string; email: string; user_id: number | null
+    profile_id: number | null; profile_url: string | null; profile_path: string | null
+    assignable: boolean; card: FulfilmentCard | null
+  }[]
+}
+
+export interface OrderFulfilment {
+  id: number
+  order_number: string
+  purchaser: string
+  placed_at: string
+  payment_status: string
+  status: string
+  purchased: number
+  assigned: number
+  remaining: number
+  programmed: number
+  programming_remaining: number
+  groups: FulfilmentGroup[]
+  eligible?: boolean
+}
+
+export interface ProfileFulfilment {
+  purchased: number; assigned: number; remaining: number; programmed: number
+  configurations: string[]
+  public_url: string | null
+  orders: { id: number; order_number: string; item_id: number; product_name: string; configuration: string
+    purchased: number; assigned: number; remaining: number; recipient_id: number | null }[]
+  cards: FulfilmentCard[]
+}
+
+export type AdminManagedProfile = Profile & { fulfilment?: ProfileFulfilment }
+
+export const purchaseConfigurationLabel = (value: string | undefined, cardType?: string, repeatSourceId?: number | null) =>
+  repeatSourceId ? "Existing Profile / Additional Cards" : cardType?.toUpperCase() === "REVIEW"
+    ? value === "SHARED" ? "Shared Business Review" : "Individual Review Cards"
+    : value === "SHARED" ? "Shared Business Profile" : "Individual Profiles"
+
+export const fulfilmentConfiguration = (value: string, cardType?: string) => cardType?.toUpperCase() === "REVIEW" ? purchaseConfigurationLabel(value, cardType) : ({
+  INDIVIDUAL: "Individual", SHARED: "Shared Business", EXISTING: "Existing Profile / Additional Cards",
+}[value] ?? value)
+
+export const adminFulfilmentApi = {
+  orders: async (params: { page?: number; search?: string; profileId?: string }) => {
+    const qs = new URLSearchParams()
+    if (params.page) qs.set("page", String(params.page))
+    if (params.search) qs.set("search", params.search)
+    if (params.profileId) qs.set("profile_id", params.profileId)
+    const response = await rawRequest<OrderFulfilment[]>(`/admin/cards/assignment-orders/?${qs}`, { area: "admin" })
+    return { data: response.data ?? [], count: response.pagination?.count ?? 0, numPages: response.pagination?.num_pages ?? 1 }
+  },
+  detail: (id: string | number) => request<OrderFulfilment>(`/admin/orders/${id}/fulfilment/`, { area: "admin" }),
+  assign: (id: string | number, body: { request_id: string; profile_id?: number; cards: {
+    recipient_id: number; card_id?: number; new_card?: { uid?: string; serial_number?: string; color?: string; purchase_date?: string | null; notes?: string }
+  }[] }) => request<OrderFulfilment>(`/admin/orders/${id}/fulfilment/`, { method: "POST", body, area: "admin" }),
+  programming: (id: number, confirmed: boolean) => request<ApiAdminNfcCard>(`/admin/cards/${id}/programming/`, { method: "POST", body: { confirmed }, area: "admin" }),
 }
 
 export const adminNfcApi = {
+  groups: async (params: InventoryFilters & { page?: number }): Promise<AdminInventoryGroupPage> => {
+    const qs = inventoryFilterParams(params)
+    qs.set("view", "profiles")
+    if (params.page) qs.set("page", String(params.page))
+    const envelope = await rawRequest<InventoryProfileGroup[]>(`/nfc/admin/cards/?${qs}`)
+    return { data: envelope.data ?? [], count: envelope.pagination?.count ?? 0, numPages: envelope.pagination?.num_pages ?? 1,
+      summary: envelope.inventory_summary, matchingCardCount: envelope.matching_card_count ?? 0, profileCount: envelope.profile_count ?? 0 }
+  },
   assignmentCustomers: async (params: { page?: number; search?: string; cardType?: NfcCard["cardType"] } = {}) => {
     const qs = new URLSearchParams()
     if (params.page) qs.set("page", String(params.page))
@@ -1476,17 +1638,19 @@ export const adminNfcApi = {
     }
   },
 
-  list: async (params: {
+  list: async (params: InventoryFilters & {
     page?: number
     pageSize?: number
     search?: string
     status?: NfcCard["status"] | "All"
+    cardType?: string
+    available?: boolean
   }): Promise<AdminCardPage> => {
-    const qs = new URLSearchParams()
+    const qs = inventoryFilterParams(params)
     if (params.page) qs.set("page", String(params.page))
     if (params.pageSize) qs.set("page_size", String(params.pageSize))
-    if (params.search) qs.set("search", params.search)
-    if (params.status && params.status !== "All") qs.set("status", CARD_STATUS_REVERSE_MAP[params.status])
+    if (params.cardType) qs.set("card_type", params.cardType)
+    if (params.available) qs.set("available", "true")
     const query = qs.toString()
     const envelope = await rawRequest<ApiAdminNfcCard[]>(`/nfc/admin/cards/${query ? `?${query}` : ""}`)
     return {
@@ -1494,6 +1658,10 @@ export const adminNfcApi = {
       count: envelope.pagination?.count ?? 0,
       page: envelope.pagination?.page ?? 1,
       numPages: envelope.pagination?.num_pages ?? 1,
+      summary: envelope.inventory_summary,
+      groups: envelope.groups,
+      matchingCardCount: envelope.matching_card_count,
+      profileCount: envelope.profile_count,
     }
   },
 
@@ -1532,6 +1700,7 @@ export const adminNfcApi = {
 // ---------------------------------------------------------------------
 
 interface ApiAdminCustomerListItem {
+  profile_url?: string | null
   id: number
   name: string
   email: string
@@ -1571,6 +1740,7 @@ interface ApiAdminCustomerDetail extends ApiAdminCustomerListItem {
 }
 
 export interface AdminCustomerListItem {
+  profileUrl?: string | null
   id: string
   name: string
   email: string
@@ -1599,6 +1769,7 @@ export interface AdminCustomerDetail extends AdminCustomerListItem {
 
 function toFrontendCustomerListItem(c: ApiAdminCustomerListItem): AdminCustomerListItem {
   return {
+    profileUrl: c.profile_url,
     id: String(c.id),
     name: c.name,
     email: c.email,
@@ -2599,10 +2770,13 @@ interface ApiAdminProfile {
   status: "ACTIVE" | "SUSPENDED"
   social_links: ApiSocialLink[]
   created_at: string
+  fulfilment?: ProfileFulfilment
 }
 
-function toFrontendAdminProfile(p: ApiAdminProfile): Profile {
+function toFrontendAdminProfile(p: ApiAdminProfile): AdminManagedProfile {
   return {
+    profileUrl: p.fulfilment?.public_url,
+    fulfilment: p.fulfilment,
     id: String(p.id),
     customerId: String(p.id),
     username: p.username,
@@ -2641,18 +2815,20 @@ function toFrontendAdminProfile(p: ApiAdminProfile): Profile {
 }
 
 export interface AdminProfilePage {
-  data: Profile[]
+  data: AdminManagedProfile[]
   count: number
   page: number
   numPages: number
 }
 
 export const adminProfileApi = {
+  detail: async (id: string): Promise<AdminManagedProfile> =>
+    toFrontendAdminProfile(await request<ApiAdminProfile>(`/admin/profiles/${id}/`, { area: "admin" })),
   list: async (params: { page?: number; search?: string }): Promise<AdminProfilePage> => {
     const qs = new URLSearchParams()
     if (params.page) qs.set("page", String(params.page))
     if (params.search) qs.set("search", params.search)
-    qs.set("page_size", "100")
+    qs.set("page_size", "10")
     const envelope = await rawRequest<ApiAdminProfile[]>(`/admin/profiles/?${qs.toString()}`)
     return {
       data: (envelope.data ?? []).map(toFrontendAdminProfile),

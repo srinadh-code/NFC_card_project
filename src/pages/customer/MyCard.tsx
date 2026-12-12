@@ -104,6 +104,7 @@ export default function CustomerMyCard() {
     mutationFn: (cardUid: string) => nfcApi.activate(cardUid),
     onSuccess: () => {
       toast.success("Card activated successfully!")
+      queryClient.invalidateQueries({ queryKey: ["profile-me"] })
       setUid("")
       queryClient.invalidateQueries({ queryKey: ["nfc-cards-mine"] })
     },
@@ -116,6 +117,7 @@ export default function CustomerMyCard() {
     mutationFn: (cardId: string) => nfcApi.activateAssigned(cardId),
     onSuccess: () => {
       toast.success("Card activated successfully! Your profile is now live.")
+      queryClient.invalidateQueries({ queryKey: ["profile-me"] })
       queryClient.invalidateQueries({ queryKey: ["nfc-cards-mine"] })
     },
     onError: () => toast.error("Something went wrong activating your card. Please try again."),
@@ -148,7 +150,7 @@ export default function CustomerMyCard() {
     mutation.mutate(uid.trim())
   }
 
-  const profileUrl = profile ? `${window.location.origin}/u/${profile.username}` : ""
+  const profileUrl = profile ? profile.profileUrl ?? `${window.location.origin}/u/${profile.username}` : ""
 
   function handleViewProfile() {
     if (!profileUrl) return

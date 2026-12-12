@@ -7,7 +7,7 @@ import { downloadQrPng, getQrPngDataUrl } from "@/components/customer/qr-utils"
 import { safeProgrammingUrl } from "@/lib/programming-url"
 
 export function ReviewCardProgrammingLink({ url, showQr = false }: { url?: string | null; showQr?: boolean }) {
-  const programmingUrl = safeProgrammingUrl(url)
+  const programmingUrl = safeProgrammingUrl(url, import.meta.env.DEV)
   const [preview, setPreview] = useState({ url: "", image: "", failed: false })
   const [downloading, setDownloading] = useState(false)
   useEffect(() => {

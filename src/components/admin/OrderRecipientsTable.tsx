@@ -1,3 +1,4 @@
+import { purchaseConfigurationLabel } from "@/lib/api"
 import { Link } from "react-router-dom"
 import { AccountStatusBadge } from "@/components/admin/AccountStatusBadge"
 import { StatusBadge } from "@/components/admin/StatusBadge"
@@ -21,7 +22,7 @@ export function OrderRecipientsTable({ recipients, showAdminDetails = true }: {
         <TableBody>
           {recipients.map((recipient, index) => (
             <TableRow key={recipient.id}>
-              <TableCell>{recipient.previousOrder && <p className="text-xs text-muted-foreground">Previous: {recipient.previousOrder}</p>}{index + 1}<p className="text-xs text-muted-foreground">{recipient.repeatSourceId ? "Existing Profile / Additional Cards" : recipient.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p></TableCell>
+              <TableCell>{recipient.previousOrder && <p className="text-xs text-muted-foreground">Previous: {recipient.previousOrder}</p>}{index + 1}<p className="text-xs text-muted-foreground">{purchaseConfigurationLabel(recipient.profileConfiguration, recipient.cardType, recipient.repeatSourceId)}</p></TableCell>
               <TableCell>{recipient.cardType === "Review" ? "Google Review Card" : recipient.cardType ? "Digital Business Card" : "Not recorded"}</TableCell>
               <TableCell>
                 {showAdminDetails && recipient.userId ? (

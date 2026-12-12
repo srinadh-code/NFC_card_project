@@ -1,5 +1,6 @@
+import { purchaseConfigurationLabel } from "@/lib/api"
 import { useEffect, useState } from "react"
-import { useSearchParams } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Search, Download, Eye, CheckCircle2, Circle, MapPin, PackageCheck, Nfc, Truck, Mail } from "lucide-react"
@@ -30,7 +31,8 @@ import { AccountStatusBadge, EmailDeliveryBadge } from "@/components/admin/Accou
 import { TablePagination } from "@/components/admin/TablePagination"
 import { downloadCsv } from "@/components/admin/export-csv"
 import { CopyTrackingIdButton } from "@/components/orders/OrderTrackingView"
-import { adminOrderApi, adminNfcApi, adminOnboardingApi, ApiError } from "@/lib/api"
+import { adminOrderApi, adminNfcApi, adminOnboardingApi, adminFulfilmentApi, ApiError } from "@/lib/api"
+import { AssignedCardsProgramming } from "@/components/admin/AssignedCardsProgramming"
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/mock-api"
 import { usePublicSettings } from "@/hooks/usePublicSettings"
 import {
@@ -125,6 +127,7 @@ export default function AdminOrders() {
   const availableCards = unassignedCardsPage?.data ?? []
 
   const detailOrderId = viewingId ?? assigningOrderId
+  const fulfilment = useQuery({ queryKey: ["admin-fulfilment", viewingId], queryFn: () => adminFulfilmentApi.detail(viewingId!), enabled: Boolean(viewingId) })
   const orderDetail = useQuery({
     queryKey: ["admin-order", detailOrderId],
     queryFn: () => adminOrderApi.get(detailOrderId!),
@@ -199,6 +202,10 @@ export default function AdminOrders() {
       queryClient.invalidateQueries({ queryKey: ["admin-purchasers"] })
       queryClient.invalidateQueries({ queryKey: ["admin-purchaser"] })
       queryClient.invalidateQueries({ queryKey: ["admin-customers"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-profiles"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-fulfilment"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-assignment-orders"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-assignment-inventory"] })
       toast.success(`Card ${vars.cardId} assigned to order ${vars.orderId}.`)
       setAssigningOrderId(null)
       setCardChoice("")
@@ -478,6 +485,10 @@ export default function AdminOrders() {
                     <p className="text-sm text-muted-foreground">{viewing.assignedCardId ? `Assigned card ID: ${viewing.assignedCardId}` : "Awaiting physical card assignment"}</p>
                   )}
                   {viewing.paymentStatus !== "Paid" && <p className="text-xs text-muted-foreground">Payment must be confirmed before physical cards can be assigned.</p>}
+                  {fulfilment.data && <p className="text-xs text-muted-foreground">Remaining to assign: {fulfilment.data.remaining} · Programmed and tested: {fulfilment.data.programmed} · Programming remaining: {fulfilment.data.programming_remaining}</p>}
+                  <Button asChild variant="outline" size="sm"><Link to={`/admin/cards?assign=1&order=${viewing.id}`}>Manage NFC Card Assignment</Link></Button>
+                  {fulfilment.isError && <Button variant="outline" size="sm" onClick={() => fulfilment.refetch()}>Retry programming details</Button>}
+                  {fulfilment.data && <AssignedCardsProgramming cards={fulfilment.data.groups.flatMap((group) => group.slots.flatMap((slot) => slot.card ? [slot.card] : []))} />}
                 </div>
 
                 <div>
@@ -486,7 +497,7 @@ export default function AdminOrders() {
                     {viewing.items.map((item, idx) => (
                       <div key={idx} className="flex items-center justify-between text-sm">
                         <span>
-                          {item.name} ({item.color}) &times; {item.qty}<span className="block text-xs text-muted-foreground">{item.repeatSourceId ? "Existing Profile / Additional Cards" : item.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</span>
+                          {item.name} ({item.color}) &times; {item.qty}<span className="block text-xs text-muted-foreground">{purchaseConfigurationLabel(item.profileConfiguration, item.cardType, item.repeatSourceId)}</span>
                         </span>
                         <span className="font-medium">{formatCurrency(item.price * item.qty)}</span>
                       </div>
@@ -604,7 +615,7 @@ export default function AdminOrders() {
                             <div className="flex items-start justify-between gap-3">
                               <div>
                                 <p className="text-xs text-muted-foreground">Card {index + 1}</p>
-                                <p className="font-medium text-foreground">{recipient.name}</p>{recipient.previousOrder && <p className="text-xs text-muted-foreground">Previous order: {recipient.previousOrder}</p>}<p className="text-xs text-muted-foreground">{recipient.repeatSourceId ? "Existing Profile / Additional Cards" : recipient.profileConfiguration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"}</p>
+                                <p className="font-medium text-foreground">{recipient.name}</p>{recipient.previousOrder && <p className="text-xs text-muted-foreground">Previous order: {recipient.previousOrder}</p>}<p className="text-xs text-muted-foreground">{purchaseConfigurationLabel(recipient.profileConfiguration, recipient.cardType, recipient.repeatSourceId)}</p>
                                 <p className="break-all text-muted-foreground">{recipient.email}</p>
                                 <p className="text-muted-foreground">{recipient.phone || "Phone not recorded"}</p>
                               </div>

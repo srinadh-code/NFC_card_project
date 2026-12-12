@@ -49,13 +49,6 @@ const GLASS_COLOR_VARIANTS: ColorVariant[] = [
 
 interface ProfileTemplatesSectionProps {
   profile: Profile
-  // Whether this customer has a real, non-cancelled order containing the
-  // NEXORA Custom NFC card (card_type "CUSTOM") — see QrCode.tsx, which
-  // derives this from the same orders data the Google Review Card section
-  // already uses. Templates stay visible either way (so a customer can see
-  // what they'd get before buying), but selecting one — the action that
-  // actually updates the profile — is only wired up once this is true.
-  unlocked: boolean
 }
 
 /**
@@ -63,12 +56,14 @@ interface ProfileTemplatesSectionProps {
  * public page) renders with. Shows all 5 existing NEXORA templates as a
  * preview to every customer, reusing the exact same theme metadata/mockups
  * as the /shop showcase so there's one visual source of truth for what each
- * template looks like — but only a customer who purchased NEXORA Custom
- * (`unlocked`) can actually select one.
+ * template looks like. Selection uses the recipient's server entitlement,
+ * the same list enforced by the profile save API.
  */
-export function ProfileTemplatesSection({ profile, unlocked }: ProfileTemplatesSectionProps) {
+export function ProfileTemplatesSection({ profile }: ProfileTemplatesSectionProps) {
   const queryClient = useQueryClient()
   const themes = PROFILE_THEMES.filter((t) => AVAILABLE_TEMPLATE_IDS.includes(t.id))
+  const allowed = new Set(profile.availableTemplates ?? [])
+  const unlocked = themes.some((theme) => allowed.has(theme.id))
 
   // Same admin-uploaded image override /shop uses (Website Content → Order
   // Card → Profile Templates) — shared queryKey with Shop.tsx so the two
@@ -173,7 +168,8 @@ export function ProfileTemplatesSection({ profile, unlocked }: ProfileTemplatesS
           )}
         >
           {themes.map((theme) => {
-            const isSelected = unlocked && profile.selectedTemplate === theme.id
+            const selectable = allowed.has(theme.id)
+            const isSelected = selectable && profile.selectedTemplate === theme.id
             const isSaving = mutation.isPending && mutation.variables === theme.id
             const colorPicker = colorPickerByTemplateId[theme.id]
 
@@ -181,16 +177,16 @@ export function ProfileTemplatesSection({ profile, unlocked }: ProfileTemplatesS
               <div key={theme.id} className="flex flex-col gap-3">
                 <button
                   type="button"
-                  onClick={() => unlocked && !isSelected && mutation.mutate(theme.id)}
-                  disabled={!unlocked || mutation.isPending}
-                  aria-disabled={!unlocked}
-                  title={unlocked ? undefined : "Purchase GATEWAY Custom to unlock profile templates"}
+                  onClick={() => selectable && !isSelected && mutation.mutate(theme.id)}
+                  disabled={!selectable || mutation.isPending}
+                  aria-disabled={!selectable}
+                  title={selectable ? undefined : "Purchase GATEWAY Custom to unlock profile templates"}
                   className={cn(
                     "group relative flex flex-col items-center rounded-2xl border-2 p-5 text-center transition-all disabled:cursor-not-allowed",
                     isSelected
                       ? "border-primary bg-primary/5 shadow-glow-primary"
                       : "border-border hover:border-primary/40 hover:shadow-sm",
-                    !unlocked && "opacity-60 hover:border-border hover:shadow-none",
+                    !selectable && "opacity-60 hover:border-border hover:shadow-none",
                   )}
                 >
                   {isSelected && (
@@ -198,7 +194,7 @@ export function ProfileTemplatesSection({ profile, unlocked }: ProfileTemplatesS
                       <Check className="size-3" /> Selected
                     </span>
                   )}
-                  {!unlocked && (
+                  {!selectable && (
                     <span className="absolute right-3 top-3 z-10 flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground">
                       <Lock className="size-3" />
                     </span>
