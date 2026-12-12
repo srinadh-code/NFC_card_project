@@ -18,6 +18,11 @@ class NfcCardAdminSerializer(serializers.ModelSerializer):
     customer_name = serializers.SerializerMethodField()
     customer_email = serializers.SerializerMethodField()
     programming_url = serializers.ReadOnlyField()
+    profile_id = serializers.IntegerField(read_only=True, allow_null=True)
+    configuration = serializers.CharField(read_only=True)
+    group_key = serializers.CharField(read_only=True)
+    order_id = serializers.IntegerField(read_only=True, allow_null=True)
+    order_number = serializers.CharField(read_only=True, allow_null=True)
 
     class Meta:
         model = NfcCard
@@ -36,8 +41,18 @@ class NfcCardAdminSerializer(serializers.ModelSerializer):
             "purchase_date",
             "notes",
             "programming_url",
+            "programmed_at",
+            "profile_id", "configuration", "group_key", "order_id", "order_number",
         ]
         read_only_fields = fields
+
+    def to_representation(self, instance):
+        # List views annotate in one query; individual write responses use
+        # the same metadata calculation for the single changed card.
+        if not hasattr(instance, "configuration"):
+            from .inventory import inventory_queryset
+            instance = inventory_queryset().get(pk=instance.pk)
+        return super().to_representation(instance)
 
     def get_customer_name(self, obj):
         return obj.user.full_name if obj.user_id else None

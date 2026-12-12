@@ -274,6 +274,9 @@ class OrderRecipient(models.Model):
     repeat_source = models.ForeignKey("orders.OrderRecipient", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     profile_configuration = models.CharField(max_length=16, choices=[("INDIVIDUAL", "Individual Profiles"), ("SHARED", "Shared Business Profile")], default="INDIVIDUAL")
     shared_group = models.CharField(max_length=16, blank=True, default="")
+    # Authoritative on the first slot of a shared Review group; individual slots own their settings.
+    review_business_name = models.CharField(max_length=150, blank=True, default="")
+    review_url = models.URLField(max_length=2048, blank=True, default="")
     invitation_status = models.CharField(max_length=12, choices=InvitationStatus.choices, default=InvitationStatus.PENDING)
     invitation_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

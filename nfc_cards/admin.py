@@ -12,6 +12,6 @@ class NfcCardAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         fields = super().get_readonly_fields(request, obj)
-        if obj and obj.card_type == NfcCard.CardType.REVIEW and (obj.user_id or obj.assigned_on):
+        if obj and (obj.programmed_at or obj.card_type == NfcCard.CardType.REVIEW and (obj.user_id or obj.assigned_on)):
             return [*fields, "uid", "card_type"]
         return fields

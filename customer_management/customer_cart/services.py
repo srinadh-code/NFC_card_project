@@ -47,7 +47,7 @@ def add_item(user, data):
         if product.card_type not in ("CUSTOM", "WOODEN"):
             raise ValidationError({"product_id": ["Choose an available digital NFC product."]})
     mode = "SHARED" if repeat_source_id else data.get("profile_configuration", "INDIVIDUAL")
-    if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and product.card_type not in ("CUSTOM", "WOODEN")):
+    if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and product.card_type not in ("CUSTOM", "WOODEN", "REVIEW")):
         raise ValidationError({"profile_configuration": ["Invalid profile configuration for this product."]})
     from .serializers import MAX_LINE_QTY
 

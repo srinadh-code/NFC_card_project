@@ -32,6 +32,7 @@ class ProgrammingUrlConfigurationTests(SimpleTestCase):
             with self.subTest(origin=origin), override_settings(FRONTEND_URL=origin):
                 self.assert_programming_url(self.card(), "https://cards.example.com")
 
+    @override_settings(DJANGO_ENV="production")
     def test_local_private_malformed_or_non_origin_configuration_exposes_no_programming_url(self):
         rejected = (
             "", "cards.example.com", "http://cards.example.com", "//cards.example.com",
@@ -53,15 +54,18 @@ class ProgrammingUrlConfigurationTests(SimpleTestCase):
     def test_explicit_public_base_is_used_while_frontend_runs_locally(self):
         self.assert_programming_url(self.card(), "https://production.example.com")
 
-    @override_settings(FRONTEND_URL="https://frontend.example.com", PUBLIC_NFC_BASE_URL="http://localhost:5173")
+    @override_settings(DJANGO_ENV="production", FRONTEND_URL="https://frontend.example.com", PUBLIC_NFC_BASE_URL="http://localhost:5173")
     def test_invalid_explicit_base_fails_closed_instead_of_changing_the_chip_origin(self):
         self.assertIsNone(self.card().programming_url)
 
     @override_settings(FRONTEND_URL="http://localhost:5173")
-    def test_development_and_production_never_expose_a_local_programming_url(self):
-        for environment in ("development", "production"):
-            with self.subTest(environment=environment), override_settings(DJANGO_ENV=environment):
-                self.assertIsNone(self.card().programming_url)
+    def test_loopback_is_allowed_only_in_development_without_changing_review_signature(self):
+        with override_settings(DJANGO_ENV="development"):
+            url = self.card().programming_url
+            self.assertTrue(url.startswith("http://localhost:5173/nfc/"))
+            self.assertEqual(review_uid_from_identifier(unquote(urlsplit(url).path.removeprefix("/nfc/"))), self.card().uid)
+        with override_settings(DJANGO_ENV="production"):
+            self.assertIsNone(self.card().programming_url)
 
     @override_settings(FRONTEND_URL="https://production.example.com")
     def test_existing_assigned_url_survives_activation_and_unavailable_card_states(self):

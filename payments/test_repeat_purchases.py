@@ -50,6 +50,13 @@ class RepeatPurchaseTests(APITestCase):
         return create_checkout_session(customer=self.buyer, address_id=self.buyer.addresses.first().pk,
                                        recipients=[{}], provider="DUMMY")
 
+    def test_authorized_digital_source_cannot_be_used_to_order_review_repeat_cards(self):
+        self.allow()
+        with self.assertRaises(ValidationError):
+            add_item(self.buyer, dict(product_id="PRD-NEXORA-GOOGLE-REVIEW", card_type="REVIEW",
+                                     name="ignored", color_name="White", qty=3, repeat_source_id=self.source.pk))
+        self.assertFalse(CartItem.objects.filter(cart__customer=self.buyer).exists())
+
     def test_recipient_grant_required_and_scoped_to_source_purchaser(self):
         with self.assertRaises(ValidationError):
             self.add()

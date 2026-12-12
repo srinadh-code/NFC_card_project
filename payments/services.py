@@ -199,7 +199,7 @@ def is_recipient_email_available(email, buyer_email="", *, checkout_session_id=N
             return purpose == DIGITAL_CARD_TYPE and normalize_recipient_email(source.user.email) == normalized_email
         except ValueError:
             return False
-    shared_self = profile_configuration == "SHARED" and purpose == DIGITAL_CARD_TYPE and buyer_email == normalized_email and bool(buyer_email)
+    shared_self = profile_configuration == "SHARED" and purpose in (DIGITAL_CARD_TYPE, REVIEW_CARD_TYPE) and buyer_email == normalized_email and bool(buyer_email)
     if shared_self and not User.objects.filter(email__iexact=normalized_email, role=User.Role.ADMIN).exists():
         holds = RecipientEmailReservation.objects.filter(allocation__normalized_email=normalized_email).filter(
             Q(allocation__card_type=purpose) | Q(allocation__card_type=""))

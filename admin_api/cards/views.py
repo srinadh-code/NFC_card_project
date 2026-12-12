@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
@@ -11,6 +11,7 @@ from common.response import error, success
 from nfc_cards.models import NfcCard
 from nfc_cards.assignment import assignment_accounts, assignment_recipient, eligible_assignment_recipients, normalize_assignment_email
 from orders.models import Order, OrderRecipient
+from .inventory import CONFIGURATIONS, group_summaries, inventory_queryset, inventory_summary
 
 from .serializers import (
     AdminCardAssignSerializer,
@@ -76,7 +77,8 @@ class AdminCardListCreateView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request):
-        qs = NfcCard.objects.select_related("user").all()
+        inventory = inventory_queryset()
+        qs = inventory
 
         search = request.query_params.get("search", "").strip()
         if search:
@@ -84,9 +86,12 @@ class AdminCardListCreateView(APIView):
                 Q(uid__icontains=search)
                 | Q(serial_number__icontains=search)
                 | Q(user__full_name__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(order_number__icontains=search)
             )
             if search.isdigit():
                 search_filter |= Q(id=int(search))
+                search_filter |= Q(profile_id=int(search))
             qs = qs.filter(search_filter)
 
         status_param = request.query_params.get("status", "").strip().upper()
@@ -98,9 +103,35 @@ class AdminCardListCreateView(APIView):
                 return error("Choose a valid card product.", status=400)
             qs = qs.filter(card_type=card_type)
 
+        if request.query_params.get("available") == "true":
+            qs = qs.filter(user__isnull=True, status=NfcCard.Status.UNASSIGNED,
+                           recipient_assignments__isnull=True, fulfils_order__isnull=True)
+
+        configuration = request.query_params.get("configuration", "").strip().upper()
+        if configuration:
+            if configuration not in CONFIGURATIONS:
+                return error("Choose a valid purchase configuration.", status=400)
+            qs = qs.filter(configuration=configuration)
+        group_key = request.query_params.get("group_key", "").strip()
+        if group_key:
+            qs = qs.filter(group_key=group_key)
+
         paginator = StandardPagination()
-        page = paginator.paginate_queryset(qs, request)
-        return paginator.get_paginated_response(NfcCardAdminSerializer(page, many=True).data)
+        view = request.query_params.get("view", "cards")
+        if view not in ("cards", "profiles"):
+            return error("Choose a valid inventory view.", status=400)
+        if view == "profiles":
+            grouped = qs.order_by().values("group_key").annotate(last_card=Max("pk")).order_by("-last_card", "group_key")
+            page = paginator.paginate_queryset(grouped, request)
+            groups = group_summaries(inventory, qs, [row["group_key"] for row in page])
+            response = paginator.get_paginated_response(groups)
+        else:
+            page = paginator.paginate_queryset(qs, request)
+            groups = group_summaries(inventory, qs, [card.group_key for card in page])
+            response = paginator.get_paginated_response(NfcCardAdminSerializer(page, many=True).data)
+        response.data.update(inventory_summary=inventory_summary(inventory), groups=groups,
+                             **qs.aggregate(matching_card_count=Count("pk"), profile_count=Count("profile_id", distinct=True)))
+        return response
 
     @transaction.atomic
     def post(self, request):
@@ -155,10 +186,10 @@ class AdminCardDetailView(APIView):
         card = NfcCard.objects.select_for_update().get(pk=card.pk)
         linked = OrderRecipient.objects.filter(assigned_card=card).exists() or Order.objects.filter(assigned_card=card).exists()
         if (
-            card.card_type == NfcCard.CardType.REVIEW and (card.user_id or card.assigned_on or linked)
+            (card.card_type == NfcCard.CardType.REVIEW and (card.user_id or card.assigned_on or linked) or card.programmed_at)
             and "uid" in data and data["uid"] != card.uid
         ):
-            return error("An assigned Google Review card's UID cannot be changed because its NFC URL must stay the same.",
+            return error("An assigned card's UID cannot be changed because its NFC URL must stay the same.",
                          errors={"uid": ["Keep the existing UID to preserve the programmed NFC URL."]}, status=400)
         new_owner = _resolve_customer(data["customer_email"], existing_card=card, recipient_id=data.get("recipient_id")) if "customer_email" in data else card.user
         if data.get("card_type", card.card_type) != card.card_type and (linked or card.user_id):

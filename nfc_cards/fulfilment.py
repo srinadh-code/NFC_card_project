@@ -1,0 +1,173 @@
+"""Read paid physical-card entitlements from existing item and recipient snapshots."""
+from django.db.models import Exists, OuterRef, Prefetch, Q
+
+from common.card_products import DIGITAL_CARD_TYPES, recipient_card_type
+from orders.models import Order, OrderRecipient, Transaction
+
+
+def paid_orders():
+    return Order.objects.filter(payment_status=Order.PaymentStatus.PAID).exclude(
+        status=Order.Status.CANCELLED,
+    ).annotate(_paid_ledger=Exists(Transaction.objects.filter(
+        order_id=OuterRef("pk"), status=Order.PaymentStatus.PAID,
+    ))).filter(_paid_ledger=True)
+
+
+def fulfilment_orders(queryset=None):
+    return (queryset if queryset is not None else paid_orders()).select_related(
+        "customer", "assigned_card__user__profile",
+    ).prefetch_related("items", Prefetch("recipients", queryset=OrderRecipient.objects.select_related(
+        "user", "profile", "assigned_card__user__profile",
+    ).order_by("pk")))
+
+
+def item_recipient_groups(order):
+    """Match the existing checkout slot order; never invent missing recipients.
+
+    Shared slots carry the item index. Individual slots are stored in item
+    order. Refuse inconsistent snapshots rather than guessing a recipient.
+    """
+    items = sorted(order.items.all(), key=lambda item: item.pk)
+    recipients = sorted(order.recipients.all(), key=lambda row: row.pk)
+    individual = [row for row in recipients if row.profile_configuration != "SHARED"]
+    groups = []
+    for index, item in enumerate(items):
+        if item.profile_configuration == "SHARED":
+            rows = [row for row in recipients if row.profile_configuration == "SHARED" and row.shared_group == str(index)]
+        else:
+            rows, individual = individual[:item.qty], individual[item.qty:]
+        valid = len(rows) == item.qty and all(
+            recipient_card_type(row) == item.card_type
+            and row.profile_configuration == item.profile_configuration
+            and row.repeat_source_id == item.repeat_source_id
+            for row in rows
+        )
+        if item.profile_configuration == "SHARED":
+            valid = valid and len({(row.user_id, row.profile_id, row.email.strip().lower()) for row in rows}) == 1
+        groups.append((item, rows, valid))
+    covered = {row.pk for _, rows, _ in groups for row in rows}
+    if covered != {row.pk for row in recipients}:
+        groups = [(item, rows, False) for item, rows, _ in groups]
+    return groups
+
+
+def valid_assignment(row, card_type):
+    card = row.assigned_card
+    return bool(card and row.user_id and card.user_id == row.user_id and card.card_type == card_type)
+
+
+def profile_url(profile):
+    return profile.public_url if profile else None
+
+
+def card_details(card, *, order, recipient=None):
+    profile = ((recipient.profile if recipient else None) or getattr(card.user, "profile", None)) if card.card_type in DIGITAL_CARD_TYPES else None
+    return {
+        "id": card.pk, "uid": card.uid, "serial_number": card.serial_number,
+        "status": card.status, "programmed_at": card.programmed_at,
+        "programming_url": card.programming_url,
+        "recipient_name": recipient.name if recipient else card.user.full_name,
+        "profile_id": profile.pk if profile else None,
+        "profile_url": profile_url(profile), "profile_path": profile.public_url_path if profile else None,
+        "order_id": order.pk, "order_number": order.order_number,
+        "card_type": card.card_type,
+        "configuration": recipient.profile_configuration if recipient else "INDIVIDUAL",
+        "review_group": (recipient.shared_group if recipient.profile_configuration == "SHARED" else str(recipient.pk)) if recipient and card.card_type == "REVIEW" else None,
+    }
+
+
+def order_fulfilment(order):
+    groups = []
+    item_groups = item_recipient_groups(order)
+    legacy = not list(order.recipients.all()) and len(item_groups) == 1 and item_groups[0][0].qty == 1
+    for item, rows, valid in item_groups:
+        slots = []
+        for row in rows:
+            assigned = valid_assignment(row, item.card_type)
+            profile_valid = item.card_type not in DIGITAL_CARD_TYPES or bool(
+                row.profile_id and row.user_id and row.profile.user_id == row.user_id
+            )
+            slots.append({
+                "id": row.pk, "name": row.name, "email": row.email, "user_id": row.user_id,
+                "profile_id": row.profile_id if item.card_type in DIGITAL_CARD_TYPES else None, "profile_url": profile_url(row.profile) if item.card_type in DIGITAL_CARD_TYPES else None,
+                "profile_path": row.profile.public_url_path if row.profile_id and item.card_type in DIGITAL_CARD_TYPES else None,
+                "assignable": valid and profile_valid and bool(row.user_id) and row.assigned_card_id is None,
+                "card": card_details(row.assigned_card, order=order, recipient=row) if assigned else None,
+            })
+        if legacy:
+            card = order.assigned_card
+            if card and card.user_id == order.customer_id and card.card_type == item.card_type:
+                slots.append({"id": 0, "name": order.customer.full_name, "email": order.customer.email,
+                              "user_id": order.customer_id, "profile_id": None, "profile_url": None,
+                              "profile_path": None, "assignable": False,
+                              "card": card_details(card, order=order)})
+        assigned = sum(slot["card"] is not None for slot in slots)
+        programmed = sum(bool(slot["card"] and slot["card"]["programmed_at"]) for slot in slots)
+        groups.append({
+            "id": item.pk, "product_name": item.name, "card_type": item.card_type,
+            "color": item.color, "configuration": "EXISTING" if item.repeat_source_id else item.profile_configuration,
+            "purchased": item.qty, "assigned": assigned, "remaining": item.qty - assigned,
+            "programmed": programmed, "programming_remaining": assigned - programmed,
+            "digital_profiles": len({row.profile_id or (row.email.strip().lower()) for row in rows}) if item.card_type in DIGITAL_CARD_TYPES else 0,
+            "review_destinations": (1 if item.profile_configuration == "SHARED" else item.qty) if item.card_type == "REVIEW" else 0,
+            "valid": valid, "slots": slots,
+        })
+    return {
+        "id": order.pk, "order_number": order.order_number,
+        "purchaser": order.purchaser_name or order.customer.full_name,
+        "placed_at": order.placed_at, "payment_status": order.payment_status,
+        "status": order.status, "groups": groups,
+        **{key: sum(group[key] for group in groups) for key in ("purchased", "assigned", "remaining", "programmed", "programming_remaining")},
+    }
+
+
+def profile_fulfilments(profiles):
+    """Batch profile counts without multiplying quantities through SQL joins."""
+    profiles = list(profiles)
+    by_user = {profile.user_id: profile for profile in profiles}
+    result = {profile.pk: {"purchased": 0, "assigned": 0, "remaining": 0, "programmed": 0,
+                           "configurations": [], "orders": [], "cards": [], "public_url": profile_url(profile)} for profile in profiles}
+    orders = paid_orders().filter(Q(recipients__user_id__in=by_user) | Q(customer_id__in=by_user)).distinct()
+    for order in fulfilment_orders(orders):
+        for item, rows, valid in item_recipient_groups(order):
+            if item.card_type not in DIGITAL_CARD_TYPES or not valid:
+                continue
+            for user_id in {row.user_id for row in rows} & by_user.keys():
+                profile = by_user[user_id]
+                owned = [row for row in rows if row.user_id == user_id and row.profile_id in (None, profile.pk)]
+                if not owned:
+                    continue
+                cards = [card_details(row.assigned_card, order=order, recipient=row) for row in owned if valid_assignment(row, item.card_type)]
+                data = result[profile.pk]
+                configuration = "EXISTING" if item.repeat_source_id else item.profile_configuration
+                if configuration not in data["configurations"]:
+                    data["configurations"].append(configuration)
+                entry = {"id": order.pk, "order_number": order.order_number, "item_id": item.pk,
+                         "product_name": item.name, "configuration": configuration,
+                         "purchased": len(owned), "assigned": len(cards), "remaining": len(owned) - len(cards),
+                         "recipient_id": next((row.pk for row in owned if row.assigned_card_id is None), owned[0].pk)}
+                data["orders"].append(entry)
+                data["cards"].extend(cards)
+                for key in ("purchased", "assigned", "remaining"):
+                    data[key] += entry[key]
+                data["programmed"] += sum(bool(card["programmed_at"]) for card in cards)
+        # Preserve unambiguous, single-card historical orders with no slots.
+        if not list(order.recipients.all()) and order.customer_id in by_user:
+            items = list(order.items.all())
+            if len(items) == 1 and items[0].qty == 1 and items[0].card_type in DIGITAL_CARD_TYPES:
+                profile = by_user[order.customer_id]
+                data = result[profile.pk]
+                card = order.assigned_card
+                assigned = int(bool(card and card.user_id == profile.user_id and card.card_type == items[0].card_type))
+                entry = {"id": order.pk, "order_number": order.order_number, "item_id": items[0].pk,
+                         "product_name": items[0].name, "configuration": "INDIVIDUAL", "purchased": 1,
+                         "assigned": assigned, "remaining": 1 - assigned, "recipient_id": None}
+                data["orders"].append(entry)
+                if "INDIVIDUAL" not in data["configurations"]:
+                    data["configurations"].append("INDIVIDUAL")
+                for key in ("purchased", "assigned", "remaining"):
+                    data[key] += entry[key]
+                if assigned:
+                    data["cards"].append(card_details(card, order=order))
+                    data["programmed"] += int(bool(card.programmed_at))
+    return result

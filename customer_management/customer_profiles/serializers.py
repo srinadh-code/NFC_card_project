@@ -58,9 +58,7 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         return request.build_absolute_uri(url) if request else url
 
     def get_profile_url(self, obj):
-        request = self.context.get("request")
-        path = obj.public_url_path
-        return request.build_absolute_uri(path) if request else path
+        return obj.public_url
 
     def validate_google_review_url(self, value):
         from django.core.exceptions import ValidationError

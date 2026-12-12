@@ -4,6 +4,7 @@
 # these same view classes at their older paths for frontend backward
 # compatibility (see the comments there).
 from django.urls import path
+from .cards.fulfilment import AdminAssignmentOrderListView, AdminOrderFulfilmentView, AdminCardProgrammingView
 
 from .analytics.views import AdminAnalyticsSummaryView
 from .announcements.views import (
@@ -77,6 +78,8 @@ urlpatterns = [
     # NFC Cards
     path("cards/", AdminCardListCreateView.as_view(), name="admin-cards"),
     path("cards/assignment-customers/", AdminCardAssignmentCustomerListView.as_view(), name="admin-card-assignment-customers"),
+    path("cards/assignment-orders/", AdminAssignmentOrderListView.as_view(), name="admin-card-assignment-orders"),
+    path("cards/<int:pk>/programming/", AdminCardProgrammingView.as_view(), name="admin-card-programming"),
     path("cards/<int:pk>/", AdminCardDetailView.as_view(), name="admin-card-detail"),
     path("cards/<int:pk>/assign/", AdminCardAssignView.as_view(), name="admin-card-assign"),
     path("cards/<int:pk>/activate/", AdminCardActivateView.as_view(), name="admin-card-activate"),
@@ -92,6 +95,7 @@ urlpatterns = [
     path("orders/<int:pk>/", AdminOrderDetailView.as_view(), name="admin-order-detail"),
     path("orders/<int:pk>/status/", AdminOrderStatusView.as_view(), name="admin-order-status"),
     path("orders/<int:pk>/assign-card/", AdminOrderAssignCardView.as_view(), name="admin-order-assign-card"),
+    path("orders/<int:pk>/fulfilment/", AdminOrderFulfilmentView.as_view(), name="admin-order-fulfilment"),
     # Transactions
     path("customer-onboarding/", AdminOnboardingListView.as_view(), name="admin-onboarding"),
     path("customer-onboarding/<int:pk>/resend/", AdminOnboardingResendView.as_view(), name="admin-onboarding-resend"),

@@ -143,6 +143,13 @@ class Profile(models.Model):
     def public_url_path(self):
         return f"/u/{self.username}"
 
+    @property
+    def public_url(self):
+        # Use the same trusted frontend origin as physical NFC links.
+        from nfc_cards.models import _programming_origin
+        origin = _programming_origin()
+        return f"{origin}{self.public_url_path}" if origin else None
+
     @staticmethod
     def _unique_username(base):
         base = slugify(base) or "user"

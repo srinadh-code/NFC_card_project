@@ -14,6 +14,19 @@ def _programming_origin():
     try:
         parsed = urlsplit(origin)
         host = parsed.hostname or ""
+        if (parsed.username is not None or parsed.password is not None
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            return None
+        # Only explicitly configured loopback origins may use HTTP or a
+        # development port. Production retains the public HTTPS boundary.
+        if (settings.DJANGO_ENV == "development" and host in ("localhost", "127.0.0.1", "::1")
+                and parsed.scheme in ("http", "https")):
+            authority = f"[{host}]" if host == "::1" else host
+            if parsed.port is not None:
+                if parsed.port == 0:
+                    return None
+                authority += f":{parsed.port}"
+            return f"{parsed.scheme}://{authority}" if parsed.netloc.lower() == authority else None
         if (
             parsed.scheme != "https" or parsed.username is not None or parsed.password is not None
             or parsed.port is not None or parsed.path not in ("", "/") or parsed.query or parsed.fragment
@@ -84,28 +97,35 @@ class NfcCard(models.Model):
     activated_on = models.DateTimeField(null=True, blank=True)
     purchase_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    # Manual admin confirmation of writing and testing the physical chip.
+    # Independent of assignment, activation, payment and delivery.
+    programmed_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(models.functions.Lower("uid"), name="unique_nfc_uid_casefold"),
+            models.UniqueConstraint(models.functions.Lower("serial_number"), name="unique_nfc_serial_casefold"),
+        ]
 
     def __str__(self):
         return f"{self.serial_number} ({self.uid})"
 
     @property
     def programming_url(self):
-        """Permanent public URL for an owned Review card, even before setup.
+        """Existing card resolver URL for owned physical inventory.
 
-        A purpose-bound signature makes even manually chosen card UIDs
+        A purpose-bound signature makes even manually chosen Review UIDs
         unguessable as programming identifiers. It is derived without writing
         or changing the existing UID; business edits never change this link.
         """
-        if self.card_type != self.CardType.REVIEW or self.user_id is None or self.status == self.Status.UNASSIGNED:
+        if self.user_id is None or self.status == self.Status.UNASSIGNED:
             return None
         origin = _programming_origin()
-        identifier = _review_signer().sign(self.uid)
+        identifier = _review_signer().sign(self.uid) if self.card_type == self.CardType.REVIEW else self.uid
         return f"{origin}/nfc/{quote(identifier, safe='')}" if origin else None
 
     @classmethod

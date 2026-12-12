@@ -43,8 +43,14 @@ class GoogleReviewFeatureTests(APITestCase):
 
     def card(self, card_type="REVIEW", *, owner=None, status="UNASSIGNED"):
         suffix = NfcCard.objects.count() + 1
-        return NfcCard.objects.create(uid=f"GOOGLE-{suffix}", serial_number=f"GOOGLE-SN-{suffix}",
+        card = NfcCard.objects.create(uid=f"GOOGLE-{suffix}", serial_number=f"GOOGLE-SN-{suffix}",
                                       card_type=card_type, user=owner, status=status)
+        if owner:
+            slot = OrderRecipient.objects.filter(user=owner, card_type=card_type, assigned_card__isnull=True).first()
+            if slot:
+                slot.assigned_card = card
+                slot.save(update_fields=["assigned_card"])
+        return card
 
     def test_paid_recipient_can_save_and_reload_without_acquiring_digital_access(self):
         self.allocation()
@@ -334,11 +340,11 @@ class GoogleReviewFeatureTests(APITestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(TapEvent.objects.count(), 0)
 
-    def test_programming_url_is_not_exposed_for_unassigned_or_digital_inventory(self):
+    def test_unassigned_has_no_programming_url_and_digital_uses_existing_resolver(self):
         unowned = self.card()
         digital = self.card("CUSTOM", owner=self.owner, status="ACTIVE")
         self.assertIsNone(unowned.programming_url)
-        self.assertIsNone(digital.programming_url)
+        self.assertEqual(digital.programming_url, f"https://shop.example.com/nfc/{digital.uid}")
 
     def test_verified_short_link_saves_direct_destination_without_changing_card_programming_url(self):
         self.allocation()
@@ -353,7 +359,7 @@ class GoogleReviewFeatureTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         request.assert_called_once()
         self.profile.refresh_from_db()
-        self.assertEqual((self.profile.google_review_business_name, self.profile.google_review_url), ("Verified Business", direct))
+        self.assertEqual((OrderRecipient.objects.get(user=self.owner, card_type="REVIEW").review_business_name, OrderRecipient.objects.get(user=self.owner, card_type="REVIEW").review_url), ("Verified Business", direct))
         data = response.data["data"]
         self.assertEqual(data["cards"][0]["programming_url"], stable)
         self.assertEqual((data["scan_url"], data["qr_url"]), (stable, stable))
@@ -384,7 +390,7 @@ class GoogleReviewFeatureTests(APITestCase):
         self.assertEqual(response.data["data"]["scan_url"], stable)
         self.assertEqual(response.data["data"]["qr_url"], stable)
         self.profile.refresh_from_db()
-        self.assertEqual((self.profile.google_review_business_name, self.profile.google_review_url), ("Maps Business", listing))
+        self.assertEqual((OrderRecipient.objects.get(user=self.owner, card_type="REVIEW").review_business_name, OrderRecipient.objects.get(user=self.owner, card_type="REVIEW").review_url), ("Maps Business", listing))
         self.client.force_authenticate(self.admin)
         self.assertEqual(self.client.get(reverse("admin-cards")).data["data"][0]["programming_url"], stable)
         self.client.force_authenticate(None)

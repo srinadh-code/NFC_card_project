@@ -45,7 +45,7 @@ def recipient_product_slots(lines):
             card_type, product_id, qty = line.card_type, line.product_id, line.qty
         mode = line.get("profile_configuration", "INDIVIDUAL") if isinstance(line, dict) else getattr(line, "profile_configuration", "INDIVIDUAL")
         physical_count += qty if type(qty) is int else 11
-        if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and card_type not in DIGITAL_CARD_TYPES):
+        if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and card_type not in CARD_TYPES):
             raise ValueError("Invalid profile configuration.")
         if card_type not in CARD_TYPES or type(qty) is not int or not 1 <= qty <= 10 or physical_count > 10:
             raise ValueError("The purchased card product could not be identified.")

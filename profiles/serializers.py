@@ -101,9 +101,7 @@ class ProfileSerializer(serializers.ModelSerializer):
         return obj.user.avatar_url
 
     def get_profile_url(self, obj):
-        request = self.context.get("request")
-        path = obj.public_url_path
-        return request.build_absolute_uri(path) if request else path
+        return obj.public_url
 
     def get_plan(self, obj):
         from orders.services import resolve_customer_plan

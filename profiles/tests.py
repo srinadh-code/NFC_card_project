@@ -244,19 +244,16 @@ class PublicProfileViewTests(APITestCase):
 
 
 class MyProfileTemplateSelectionTests(AuthenticatedAPITestCase):
-    """Profile-template selection is no longer gated by which plan a
-    customer's paid orders resolve to (NEXORA Classic/Premium are retired,
-    and the frontend now offers all 5 of these templates to every customer)
-    — see orders.services.get_allowed_templates. This customer has placed
-    no paid orders at all (resolves to the base "classic" plan), yet must
-    still be able to pick any of the 5 templates that used to be
-    Custom-plan-exclusive."""
+    """An owned Custom card unlocks the existing five selectable templates."""
 
     def setUp(self):
         super().setUp()
         self.profile = Profile.ensure_for_user(self.user)
+        from nfc_cards.models import NfcCard
+        NfcCard.objects.create(uid="TEMPLATE-CUSTOM", serial_number="TEMPLATE-CUSTOM",
+                               user=self.user, card_type="CUSTOM", status="ACTIVE")
 
-    def test_customer_with_no_paid_orders_can_select_any_of_the_5_templates(self):
+    def test_custom_card_recipient_can_select_any_of_the_5_templates(self):
         for template_id in ["luxury", "future", "nature", "glass", "impact"]:
             response = self.client.patch(
                 reverse("profile-me"), {"selected_template": template_id}, format="json"
@@ -273,7 +270,7 @@ class MyProfileTemplateSelectionTests(AuthenticatedAPITestCase):
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.selected_template, "future")
 
-    def test_available_templates_always_lists_the_same_5_ids(self):
+    def test_available_templates_lists_the_5_custom_ids_for_an_eligible_owner(self):
         response = self.client.get(reverse("profile-me"))
 
         self.assertEqual(

@@ -1,15 +1,12 @@
 import io
-import logging
 
 import qrcode
-from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core.files.base import ContentFile
 
 from profiles.models import Profile
 
 from .models import CustomerQrCode
-
-logger = logging.getLogger("customer_qr_codes")
 
 
 def _build_png(target_url):
@@ -22,20 +19,17 @@ def _build_png(target_url):
 
 def _target_url(profile):
     """The public profile's real, scannable destination — always the
-    *frontend* origin (settings.FRONTEND_URL, the same one CORS is already
-    configured from), never wherever this API request itself happened to
-    arrive from. request.build_absolute_uri() was the bug here: an API call
-    to Django always resolves to Django's own host
+    *frontend* origin (PUBLIC_NFC_BASE_URL or FRONTEND_URL), never wherever
+    this API request itself happened to arrive from. An API call using
+    request.build_absolute_uri() resolves to Django's own host
     (http://localhost:8000 in dev), which has no /u/<username> route at all
     — only the React app does. `src=qr` is preserved so a scan is still
     distinguishable from a plain profile visit (see analytics/tracking.py's
     QR_SCAN action, gated on this exact query param)."""
-    base = settings.FRONTEND_URL.rstrip("/")
-    if settings.DJANGO_ENV == "production" and (not base.startswith("https://") or "localhost" in base):
-        # A QR pointing here can't be opened from a phone — FRONTEND_URL on
-        # the server must be the public https:// site address.
-        logger.error("qr.frontend_url_not_public — set FRONTEND_URL to the https:// site URL")
-    return f"{base}{profile.public_url_path}?src=qr"
+    url = profile.public_url
+    if not url:
+        raise ImproperlyConfigured("Configure a valid public frontend origin before generating profile QR codes.")
+    return f"{url}?src=qr"
 
 
 def _rebuild(qr, target_url):

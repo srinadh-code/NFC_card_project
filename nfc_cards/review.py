@@ -20,6 +20,28 @@ from profiles.models import Profile
 from .models import NfcCard
 from .serializers import NfcCardSerializer
 from .review_urls import validate_review_url
+from .review_groups import review_groups, card_review_group
+
+
+def digital_content_condition():
+    return (Q(company__gt="") | Q(designation__gt="") | Q(bio__gt="") | Q(website__gt="") |
+            Q(address__gt="") | Q(avatar__gt="") | Q(cover_image__gt="") | ~Q(selected_template="classic") |
+            Q(social_links__enabled=True, social_links__url__gt="") |
+            Q(custom_links__enabled=True, custom_links__url__gt="") | Q(custom_fields__value__gt=""))
+
+
+def digital_profiles(queryset):
+    """Hide internal compatibility profiles of Review-only recipients in Admin Profiles."""
+    ref = OuterRef("user_id")
+    paid = OrderRecipient.objects.filter(user_id=ref, order__payment_status="PAID").exclude(order__status="CANCELLED")
+    cards = NfcCard.objects.filter(user_id=ref)
+    return queryset.alias(
+        _review_owner=Exists(paid.filter(card_type="REVIEW")) | Exists(cards.filter(card_type="REVIEW")),
+        _digital_owner=Exists(paid.filter(card_type__in=DIGITAL_CARD_TYPES)) | Exists(cards.filter(card_type__in=DIGITAL_CARD_TYPES)),
+        _digital_content=Exists(Profile.objects.filter(user_id=ref).filter(digital_content_condition())),
+        _legacy_digital=Exists(Order.objects.filter(customer_id=ref, payment_status="PAID", recipients__isnull=True,
+                                                   items__card_type__in=DIGITAL_CARD_TYPES)),
+    ).exclude(_review_owner=True, _digital_owner=False, _digital_content=False, _legacy_digital=False)
 
 
 def product_access(user):
@@ -36,13 +58,7 @@ def product_access(user):
     review = any(recipient_card_type(row) == "REVIEW" and row._paid_ledger for row in rows) or cards.filter(card_type="REVIEW").exists()
     digital = bool(types.intersection(DIGITAL_CARD_TYPES)) or cards.filter(card_type__in=DIGITAL_CARD_TYPES).exists()
     # Review configuration itself must never manufacture digital entitlement.
-    digital = digital or Profile.objects.filter(user=user).filter(
-        Q(company__gt="") | Q(designation__gt="") | Q(bio__gt="") | Q(website__gt="") |
-        Q(address__gt="") | Q(avatar__gt="") | Q(cover_image__gt="") |
-        ~Q(selected_template="classic") |
-        Q(social_links__enabled=True, social_links__url__gt="") |
-        Q(custom_links__enabled=True, custom_links__url__gt="") | Q(custom_fields__value__gt="")
-    ).exists()
+    digital = digital or Profile.objects.filter(user=user).filter(digital_content_condition()).exists()
     if "REVIEW" not in types and not cards.filter(card_type="REVIEW").exists():
         digital = digital or is_recipient(user)
     if not digital:
@@ -62,23 +78,48 @@ class GoogleReviewSettingsSerializer(serializers.Serializer):
             raise serializers.ValidationError(exc.messages) from None
 
 
-def _workspace(user, *, eligible, digital):
+def _workspace(user, *, eligible, digital, group_id=None):
     cards = list(NfcCard.objects.filter(user=user, card_type="REVIEW")) if eligible else []
     profile = Profile.objects.filter(user=user).first() if eligible else None
-    destination = profile.google_review_url if profile else ""
+    groups = review_groups(user.pk) if eligible else []
+    # Recorded, invalid allocations must not become editable legacy destinations.
+    allocated = set(OrderRecipient.objects.filter(assigned_card_id__in=[c.pk for c in cards]).values_list("assigned_card_id", flat=True))
+    legacy = [card for card in cards if card.pk not in allocated]
+    choices = [{"id": str(group["anchor"].pk), "configuration": group["item"].profile_configuration,
+                "business_name": group["anchor"].review_business_name,
+                "order_number": group["order"].order_number, "total_cards": len(group["members"])} for group in groups]
+    if legacy or not groups:
+        choices.append({"id": "legacy", "configuration": "INDIVIDUAL", "business_name": profile.google_review_business_name if profile else "",
+                        "order_number": None, "total_cards": len(legacy)})
+    selected = str(group_id) if group_id is not None else choices[0]["id"]
+    if selected not in {choice["id"] for choice in choices}:
+        raise serializers.ValidationError({"group_id": "Choose one of your Review destinations."})
+    group = next((group for group in groups if str(group["anchor"].pk) == selected), None)
+    if group:
+        ids = {row.assigned_card_id for row in group["members"]}
+        cards = [card for card in cards if card.pk in ids]
+        destination = group["anchor"].review_url
+        business_name = group["anchor"].review_business_name
+    else:
+        cards = legacy
+        destination = profile.google_review_url if profile else ""
+        business_name = profile.google_review_business_name if profile else ""
     try:
         configured = bool(destination and validate_review_url(destination))
     except ValidationError:
         configured = False
     chosen = next((card for card in cards if card.status == NfcCard.Status.ACTIVE), cards[0] if cards else None)
     scan_url = (chosen.programming_url or "") if chosen else ""
-    totals = TapEvent.objects.filter(customer=user).aggregate(
+    totals = TapEvent.objects.filter(customer=user, card_id__in=[card.pk for card in cards]).aggregate(
         taps=Count("pk", filter=Q(action=TapEvent.Action.REVIEW_TAP)),
         qr_scans=Count("pk", filter=Q(action=TapEvent.Action.REVIEW_QR_SCAN)),
     ) if eligible else {"taps": 0, "qr_scans": 0}
     return {
         "eligible": eligible, "digital_access": digital,
-        "business_name": profile.google_review_business_name if profile else "",
+        "business_name": business_name,
+        "group_id": selected, "groups": choices,
+        "configuration": group["item"].profile_configuration if group else "INDIVIDUAL",
+        "total_cards": len(group["members"]) if group else len(cards),
         "google_review_url": destination,
         "configured": configured,
         "cards": NfcCardSerializer(cards, many=True).data,
@@ -92,7 +133,7 @@ class GoogleReviewWorkspaceView(APIView):
 
     def get(self, request):
         eligible, digital = product_access(request.user)
-        return success(_workspace(request.user, eligible=eligible, digital=digital))
+        return success(_workspace(request.user, eligible=eligible, digital=digital, group_id=request.query_params.get("group_id")))
 
     def patch(self, request):
         eligible, digital = product_access(request.user)
@@ -100,16 +141,28 @@ class GoogleReviewWorkspaceView(APIView):
             return error("A paid Google Review recipient allocation is required.", status=403)
         serializer = GoogleReviewSettingsSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        profile = Profile.ensure_for_user(request.user)
-        updates = []
-        for source, target in (("business_name", "google_review_business_name"), ("google_review_url", "google_review_url")):
-            if source in serializer.validated_data:
-                setattr(profile, target, serializer.validated_data[source])
-                updates.append(target)
-        if updates:
-            profile.save(update_fields=[*updates, "updated_at"])
-        # Product access is derived before the settings write, never from a review destination.
-        return success(_workspace(request.user, eligible=eligible, digital=digital), message="Google Review settings updated.")
+        with transaction.atomic():
+            # Serialize group edits and forbid ambiguous writes across multiple businesses.
+            list(OrderRecipient.objects.select_for_update().filter(user=request.user, card_type="REVIEW").order_by("pk"))
+            selected = request.data.get("group_id")
+            workspace = _workspace(request.user, eligible=eligible, digital=digital, group_id=selected)
+            if selected is None and len(workspace["groups"]) > 1:
+                raise serializers.ValidationError({"group_id": "Select the Review destination to update."})
+            if workspace["group_id"] == "legacy":
+                target = Profile.ensure_for_user(request.user)
+                fields = (("business_name", "google_review_business_name"), ("google_review_url", "google_review_url"))
+            else:
+                target = OrderRecipient.objects.get(pk=workspace["group_id"], user=request.user)
+                fields = (("business_name", "review_business_name"), ("google_review_url", "review_url"))
+            updates = []
+            for source, field in fields:
+                if source in serializer.validated_data:
+                    setattr(target, field, serializer.validated_data[source])
+                    updates.append(field)
+            if updates:
+                target.save(update_fields=[*updates, "updated_at"])
+            return success(_workspace(request.user, eligible=eligible, digital=digital, group_id=workspace["group_id"]),
+                           message="Google Review settings updated.")
 
 
 @transaction.atomic
@@ -121,11 +174,16 @@ def resolve_review_card(request, card):
         return error("This review card is not active.", status=404)
     if not card.user.is_active or card.user.must_change_password:
         return error("This review card is not active.", status=404)
-    profile = Profile.objects.filter(user_id=card.user_id).first()
-    if profile is None or not profile.google_review_url:
-        return error("This review card has not been configured.", status=404)
     try:
-        destination = validate_review_url(profile.google_review_url)
+        group = card_review_group(card)
+    except ValueError:
+        return error("This review card has not been configured.", status=404)
+    profile = Profile.objects.filter(user_id=card.user_id).first() if group is None else None
+    url = group["anchor"].review_url if group else (profile.google_review_url if profile else "")
+    try:
+        destination = validate_review_url(url) if url else ""
+        if not destination:
+            raise ValidationError("Missing Review destination.")
     except ValidationError:
         return error("This review card has not been configured.", status=404)
     action = TapEvent.Action.REVIEW_QR_SCAN if request.query_params.get("source") == "qr" else TapEvent.Action.REVIEW_TAP

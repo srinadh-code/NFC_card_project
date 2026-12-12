@@ -38,6 +38,7 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
     activated_card_count = serializers.SerializerMethodField()
     profile_status = serializers.CharField(source="status", read_only=True)
     activation_status = serializers.SerializerMethodField()
+    profile_url = serializers.ReadOnlyField(source="public_url")
 
     class Meta:
         model = Profile
@@ -58,6 +59,7 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
             "activated_card_count",
             "profile_status",
             "activation_status",
+            "profile_url",
         ]
         read_only_fields = fields
 

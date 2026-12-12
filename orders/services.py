@@ -1,6 +1,7 @@
-from common.templates import CARD_TYPE_TO_PLAN, CUSTOM_PLAN, DEFAULT_PLAN, PLAN_RANK, templates_for_plan
+from common.templates import CARD_TYPE_TO_PLAN, DEFAULT_PLAN, PLAN_RANK, templates_for_plan
+from common.card_products import recipient_card_type
 
-from .models import Order
+from .models import Order, OrderRecipient
 
 
 def compose_shipping_snapshot(address):
@@ -35,25 +36,28 @@ def compose_shipping_snapshot(address):
 
 
 def resolve_customer_plan(user):
-    """The highest-tier plan implied by a customer's paid orders.
+    """Resolve the recipient's product entitlement, independently of buyer.
 
-    Derived from OrderItem.card_type (CUSTOM/WOODEN — CLASSIC/PREMIUM were
-    retired and no OrderItem row can carry them anymore) rather than a
-    dedicated Plan model — this codebase has no Product/Plan table yet, and
-    the frontend's tier catalog already maps its one sellable tier onto this
-    same CardType enum for exactly this purpose. Defaults to the base
-    Classic entitlement for a customer with no paid orders, rather than
-    granting nothing.
-
-    Purely informational at this point (see `get_allowed_templates` below,
-    which no longer reads this) — kept for whatever else still wants to
-    know a customer's resolved plan (e.g. the profile API's `plan` field).
+    Owned inventory preserves legacy assignments. Paid recipient snapshots
+    cover individual/shared/repeat purchases before physical assignment.
+    Only historical orders without recipients use purchaser ownership.
+    Activation and deactivation do not change the purchased product tier.
     """
     if user is None or not getattr(user, "is_authenticated", False):
         return DEFAULT_PLAN
 
-    card_types = (
-        Order.objects.filter(customer=user, payment_status=Order.PaymentStatus.PAID)
+    from nfc_cards.models import NfcCard
+
+    card_types = set(NfcCard.objects.filter(user=user).values_list("card_type", flat=True))
+    recipients = OrderRecipient.objects.filter(
+        user=user, order__payment_status=Order.PaymentStatus.PAID,
+    ).exclude(order__status=Order.Status.CANCELLED).select_related(
+        "order", "assigned_card",
+    ).prefetch_related("order__items")
+    card_types.update(recipient_card_type(recipient) for recipient in recipients)
+    card_types.update(
+        Order.objects.filter(customer=user, payment_status=Order.PaymentStatus.PAID, recipients__isnull=True)
+        .exclude(status=Order.Status.CANCELLED)
         .values_list("items__card_type", flat=True)
         .distinct()
     )
@@ -64,14 +68,5 @@ def resolve_customer_plan(user):
 
 
 def get_allowed_templates(user):
-    """Template ids the given user may select from.
-
-    No longer gated by purchase plan: NEXORA Classic/Premium are retired,
-    and the product decision (matching the frontend, which now shows all 5
-    of these to every customer regardless of what they've bought) is that
-    profile-template choice is independent of which card/product a customer
-    purchased. Every customer gets the same fixed 5 templates that used to
-    be Custom-plan-exclusive — `user` is accepted for backward compatibility
-    with existing call sites but is otherwise unused now.
-    """
-    return templates_for_plan(CUSTOM_PLAN)
+    """Single authority for both available_templates and save validation."""
+    return templates_for_plan(resolve_customer_plan(user))

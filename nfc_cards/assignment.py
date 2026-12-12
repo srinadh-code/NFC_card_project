@@ -51,7 +51,7 @@ def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=N
         existing = existing.exclude(pk=card.pk)
     if replacing_card_id is not None:
         existing = existing.exclude(pk=replacing_card_id)
-    if recipient is not None and recipient.profile_configuration == "SHARED" and recipient.shared_group and recipient.user_id == customer.pk and recipient.assigned_card_id is None and product_type in DIGITAL_CARD_TYPES:
+    if recipient is not None and recipient.profile_configuration == "SHARED" and recipient.shared_group and recipient.user_id == customer.pk and recipient.assigned_card_id is None and product_type in (*DIGITAL_CARD_TYPES, "REVIEW"):
         from orders.models import Order, Transaction
         slots = recipient.order.recipients.filter(shared_group=recipient.shared_group, profile_configuration="SHARED")
         purchased = list(recipient.order.items.order_by("pk"))

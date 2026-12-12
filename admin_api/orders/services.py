@@ -100,6 +100,10 @@ def assign_card_to_order(order, card, recipient_id=None):
             recipient = next((r for r in recipients if r.pk == recipient_id), None)
         if recipient is None:
             raise ValueError("Choose a recipient belonging to this order.")
+        from nfc_cards.fulfilment import item_recipient_groups
+        if not any(valid and any(row.pk == recipient.pk for row in rows)
+                   for _, rows, valid in item_recipient_groups(locked_order)):
+            raise ValueError("This recipient does not match the purchased fulfilment quantities.")
         if recipient.user_id is None:
             from accounts.onboarding import ensure_recipient_accounts
             ensure_recipient_accounts(locked_order)

@@ -7,6 +7,7 @@ from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
 from profiles.models import Profile
+from nfc_cards.review import digital_profiles
 
 from .serializers import AdminProfileSerializer, AdminProfileUpdateSerializer
 
@@ -18,11 +19,12 @@ class AdminProfileListCreateView(APIView):
         # Digital profiles of card recipients only (accounts/roles.py): a
         # purchaser-only account never appears here, even if an older build
         # auto-created a profile row for it (kept, not deleted).
-        qs = Profile.objects.select_related("user").filter(recipient_condition("user_id"))
+        qs = digital_profiles(Profile.objects.select_related("user").filter(recipient_condition("user_id")))
 
         search = request.query_params.get("search", "").strip()
         if search:
-            search_filter = Q(user__full_name__icontains=search) | Q(username__icontains=search)
+            search_filter = (Q(user__full_name__icontains=search) | Q(username__icontains=search)
+                             | Q(user__email__icontains=search) | Q(company__icontains=search))
             if search.isdigit():
                 search_filter |= Q(id=int(search))
             qs = qs.filter(search_filter)
@@ -31,7 +33,10 @@ class AdminProfileListCreateView(APIView):
 
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
-        return paginator.get_paginated_response(AdminProfileSerializer(page, many=True).data)
+        from nfc_cards.fulfilment import profile_fulfilments
+        return paginator.get_paginated_response(AdminProfileSerializer(
+            page, many=True, context={"fulfilments": profile_fulfilments(page)},
+        ).data)
 
     def post(self, request):
         """Idempotent: every CUSTOMER already gets a profile at registration
@@ -71,7 +76,7 @@ class AdminProfileDetailView(APIView):
     permission_classes = [IsAdminRole]
 
     def get_object(self, pk):
-        return Profile.objects.select_related("user").filter(recipient_condition("user_id"), pk=pk).first()
+        return digital_profiles(Profile.objects.select_related("user").filter(recipient_condition("user_id"), pk=pk)).first()
 
     def get(self, request, pk):
         profile = self.get_object(pk)

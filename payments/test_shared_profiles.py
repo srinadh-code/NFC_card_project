@@ -144,8 +144,8 @@ class SharedProfileTests(APITestCase):
         shared.refresh_from_db()
         self.assertEqual((shared.qty, shared.profile_configuration), (5, "SHARED"))
 
-    def test_forged_review_shared_and_excess_quantity_are_rejected(self):
-        for lines in ([dict(product_id="review", card_type="REVIEW", qty=3, profile_configuration="SHARED")],
+    def test_unsupported_product_and_excess_quantity_are_rejected(self):
+        for lines in ([dict(product_id="unsupported", card_type="UNSUPPORTED", qty=3, profile_configuration="SHARED")],
                       [dict(product_id="custom", card_type="CUSTOM", qty=11, profile_configuration="SHARED")]):
             with self.assertRaises(CheckoutError):
                 checkout_product_slots(lines)

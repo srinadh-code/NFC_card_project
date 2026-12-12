@@ -16,6 +16,7 @@ class AdminProfileSerializer(serializers.ModelSerializer):
     avatar = serializers.SerializerMethodField()
     profile_link = serializers.SerializerMethodField()
     social_links = SocialLinkSerializer(many=True, read_only=True)
+    fulfilment = serializers.SerializerMethodField()
 
     class Meta:
         model = Profile
@@ -34,6 +35,7 @@ class AdminProfileSerializer(serializers.ModelSerializer):
             "status",
             "social_links",
             "created_at",
+            "fulfilment",
         ]
         read_only_fields = fields
 
@@ -44,6 +46,11 @@ class AdminProfileSerializer(serializers.ModelSerializer):
 
     def get_profile_link(self, obj):
         return obj.public_url_path
+
+    def get_fulfilment(self, obj):
+        from nfc_cards.fulfilment import profile_fulfilments
+        cached = self.context.get("fulfilments")
+        return cached[obj.pk] if cached is not None else profile_fulfilments([obj])[obj.pk]
 
 
 class AdminProfileUpdateSerializer(serializers.Serializer):

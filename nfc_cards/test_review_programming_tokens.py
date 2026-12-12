@@ -79,9 +79,11 @@ class ReviewProgrammingTokenTests(SimpleTestCase):
         with override_settings(SECRET_KEY=new_key, SECRET_KEY_FALLBACKS=[]):
             self.assertIsNone(review_uid_from_identifier(old_token))
 
-    def test_digital_and_unassigned_inventory_get_no_review_programming_url(self):
-        for card in (self.card(card_type="CUSTOM"), self.card(card_type="WOODEN"),
-                     self.card(user_id=None), self.card(status="UNASSIGNED")):
+    def test_digital_uses_existing_resolver_and_unassigned_has_no_programming_url(self):
+        for card in (self.card(card_type="CUSTOM"), self.card(card_type="WOODEN")):
+            self.assertEqual(card.programming_url, f"{PUBLIC_ORIGIN}/nfc/{card.uid}")
+            self.assertLessEqual(len(public_identifier(card)), 32)
+        for card in (self.card(user_id=None), self.card(status="UNASSIGNED")):
             self.assertIsNone(card.programming_url)
 
 
