@@ -93,7 +93,9 @@ test("existing profile product selector offers checkout without a new-profile co
       { min_quantity: 3, unit_price: '850', label: 'Buy 3', is_active: true },
       { min_quantity: 5, unit_price: '800', label: 'Buy 5', is_active: true }],
     feature_items: [], timeline_stages: [], images: [], image_url: '', customisation_instructions: '' }
-  const html = renderToStaticMarkup(createElement(ProductDetails, { product, existingProfileName: 'Company Profile' }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
+    createElement(ProductDetails, { product, existingProfileName: 'Company Profile' })))
   assert.match(html, /Continue to Checkout/)
   assert.match(html, /New Digital Profiles/)
   assert.match(html, /New Customer Accounts/)
@@ -101,4 +103,5 @@ test("existing profile product selector offers checkout without a new-profile co
   assert.match(html, /Buy 5/)
   assert.doesNotMatch(html, /Select Profile Configuration/)
   assert.doesNotMatch(html, /Add To Cart/)
+  client.clear()
 })

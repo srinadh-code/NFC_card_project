@@ -1,4 +1,5 @@
-﻿import { NavLink, useNavigate } from "react-router-dom"
+﻿import "./AdminSidebar.css"
+import { NavLink, useNavigate } from "react-router-dom"
 import {
   LayoutDashboard,
   Users,
@@ -12,13 +13,12 @@ import {
   Settings,
   LifeBuoy,
   LogOut,
-  Zap,
   Newspaper,
   UserCheck,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAdminAuthStore } from "@/store/auth-store"
-import { BrandMark } from "@/components/layout/BrandMark"
+import { SidebarBranding } from "@/components/layout/SidebarBranding"
 
 const NAV_ITEMS = [
   { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -42,18 +42,8 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const logout = useAdminAuthStore((s) => s.logout)
 
   return (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex items-center gap-2 px-5 py-5">
-        <BrandMark
-          className="size-8 rounded-lg"
-          fallback={
-            <div className="flex size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-              <Zap className="size-4.5" />
-            </div>
-          }
-        />
-        <span className="text-lg font-semibold tracking-tight">VR's GATEWAY</span>
-      </div>
+    <div className="admin-sidebar dashboard-sidebar flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <SidebarBranding />
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
         {NAV_ITEMS.map((item) => (
@@ -66,7 +56,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                  : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                  : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
               )
             }
           >
@@ -83,7 +73,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
             onNavigate?.()
             navigate("/login")
           }}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
         >
           <LogOut className="size-4.5 shrink-0" />
           Logout

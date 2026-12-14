@@ -22,7 +22,7 @@ import { useCustomerAuthStore } from "@/store/auth-store"
 import { analyticsApi, leadsApi, type ApiAnalyticsEvent } from "@/lib/api"
 
 // Validated categorical palette (see dataviz skill) — fixed hue order, never cycled.
-const PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#4a3aa7"]
+const PALETTE = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"]
 
 function bucketByDay(events: ApiAnalyticsEvent[], days: number) {
   const now = new Date()

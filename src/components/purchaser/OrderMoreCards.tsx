@@ -55,7 +55,11 @@ export function OrderMoreCards() {
         {step === "orders" && <div className="space-y-3">
           {orders.isLoading ? <p role="status">Loading eligible orders…</p> : orders.isError ? <ErrorState error={orders.error} onRetry={() => orders.refetch()} /> : <>
             {!orders.data?.items.length && <div className="space-y-3"><p>No eligible existing profiles are available. You can purchase cards for a new profile instead.</p><p className="text-sm text-muted-foreground">For another recipient’s profile, ask them to allow additional purchases for your previous order in My Card.</p><Button asChild><Link to="/shop">Shop for a New Profile</Link></Button></div>}
-            {orders.data?.items.map((value) => <button key={value.id} className="flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left hover:border-primary" onClick={() => { setOrder(value); value.profiles.length === 1 ? selectTarget(value.profiles[0]) : setStep("profiles") }}>
+            {orders.data?.items.map((value) => <button key={value.id} className="flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left hover:border-primary" onClick={() => {
+              setOrder(value)
+              if (value.profiles.length === 1) selectTarget(value.profiles[0])
+              else setStep("profiles")
+            }}>
               <span><span className="block font-semibold">{value.order_number}</span><span className="text-xs text-muted-foreground">{formatDate(value.date)} · {value.quantity} cards · {value.status}</span>
                 {value.profiles.map((p) => <span key={p.profile_id} className="block text-sm">{p.product_name} · {p.configuration === "SHARED" ? "Shared Business Profile" : "Individual Profiles"} · {p.profile_name}</span>)}</span><ArrowRight className="size-4 shrink-0" />
             </button>)}

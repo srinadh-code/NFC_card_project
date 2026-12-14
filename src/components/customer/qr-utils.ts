@@ -37,6 +37,16 @@ export async function downloadQrPdf(text: string, filename: string, caption: str
   const dataUrl = await getQrPngDataUrl(text, 512)
   const doc = new jsPDF()
   const pageWidth = doc.internal.pageSize.getWidth()
+  // Optional document branding must never prevent the existing QR download.
+  try {
+    const response = await fetch("/branding/vr-gateway-full.png")
+    if (response.ok) {
+      const logo = new Uint8Array(await response.arrayBuffer())
+      doc.addImage(logo, "PNG", 14, 8, 40, 40 * 672 / 1679)
+    }
+  } catch {
+    // Keep the QR export available if the branding asset is unavailable.
+  }
   doc.addImage(dataUrl, "PNG", pageWidth / 2 - 50, 30, 100, 100)
   doc.setFontSize(14)
   doc.text(caption, pageWidth / 2, 150, { align: "center" })

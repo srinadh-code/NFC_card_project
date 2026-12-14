@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/layout/BrandMark"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -291,6 +292,7 @@ export function ForgotPasswordDialog({
       }}
     >
       <DialogContent>
+        <BrandMark />
         <DialogHeader>
           <DialogTitle>Forgot Password</DialogTitle>
           <DialogDescription>

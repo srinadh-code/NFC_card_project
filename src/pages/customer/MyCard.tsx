@@ -220,7 +220,7 @@ export default function CustomerMyCard() {
         </Alert>
 
         {/* Premium NFC card visual */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-indigo-950 p-6 text-white shadow-xl">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-brand-br p-6 text-white shadow-xl">
           <div className="pointer-events-none absolute -right-10 -top-16 size-56 rounded-full bg-white/10 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-16 -left-10 size-48 rounded-full bg-white/10 blur-2xl" />
 
@@ -339,7 +339,7 @@ export default function CustomerMyCard() {
               size="lg"
               onClick={() => activateAssignedMutation.mutate(assignedCard.id)}
               disabled={activateAssignedMutation.isPending}
-              className="shrink-0 bg-white text-[#4F46E5] shadow-[0_10px_30px_rgba(0,0,0,0.2)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white/90 hover:shadow-[0_15px_35px_rgba(0,0,0,0.28)]"
+              className="shrink-0 bg-white text-[var(--palette-blue)] shadow-[0_10px_30px_rgba(0,0,0,0.2)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white/90 hover:shadow-[0_15px_35px_rgba(0,0,0,0.28)]"
             >
               <Zap /> {activateAssignedMutation.isPending ? "Activating..." : "Activate Now"}
             </Button>
@@ -348,7 +348,7 @@ export default function CustomerMyCard() {
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
           {/* Card preview */}
-          <div className="flex items-center justify-center overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0B0F1A] via-[#12142B] to-[#1A0F2E] p-8 shadow-xl sm:p-10 lg:col-span-2">
+          <div className="flex items-center justify-center overflow-hidden rounded-[24px] bg-gradient-brand-br p-8 shadow-xl sm:p-10 lg:col-span-2">
             <div className="relative h-[190px] w-full max-w-xs sm:h-[210px]">
               <div className="h-full w-full -rotate-3 animate-float-slow transition-transform duration-500 ease-out hover:-rotate-1 hover:scale-[1.04]">
                 <NfcCardFace tone="gold" />

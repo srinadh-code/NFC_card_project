@@ -153,7 +153,7 @@ export function CardFormDialog({
                     onClick={() => set("cardType", cardType)}
                     className={cn(
                       "flex cursor-grab flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors active:cursor-grabbing",
-                      selected ? "border-transparent" : "border-[#E2E8F0] hover:bg-accent/50",
+                      selected ? "border-transparent" : "border-border hover:bg-accent/50",
                     )}
                     style={selected ? { boxShadow: `0 0 0 2px ${accent ?? "#94A3B8"}` } : undefined}
                   >
@@ -190,7 +190,7 @@ export function CardFormDialog({
               }}
               className={cn(
                 "mt-1 flex items-center gap-2 rounded-xl border-2 border-dashed p-2.5 text-sm transition-colors",
-                dragOverTarget ? "border-[#4F46E5] bg-[#4F46E5]/5" : "border-[#CBD5E1]",
+                dragOverTarget ? "border-primary bg-primary/5" : "border-border",
               )}
             >
               {(() => {

@@ -263,7 +263,7 @@ export function OrderCardProductEditor({ values, setField }: { values: Partial<O
             <Input id="oc-color-name" value={values.color_name ?? ""} onChange={(e) => setField("color_name", e.target.value)} />
           </Field>
           <Field label="Colour (hex)" htmlFor="oc-color-hex">
-            <Input id="oc-color-hex" placeholder="#7C3AED" value={values.color_hex ?? ""} onChange={(e) => setField("color_hex", e.target.value)} />
+            <Input id="oc-color-hex" placeholder="#0082C6" value={values.color_hex ?? ""} onChange={(e) => setField("color_hex", e.target.value)} />
           </Field>
           <Field label="Theme plan copy (shown with profile templates)" htmlFor="oc-theme-copy" className="sm:col-span-2">
             <Textarea id="oc-theme-copy" value={values.theme_plan_copy ?? ""} onChange={(e) => setField("theme_plan_copy", e.target.value)} />

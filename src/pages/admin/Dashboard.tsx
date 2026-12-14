@@ -37,7 +37,7 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ]
 
-const PIE_COLORS = ["#22c55e", "#6366f1", "#f59e0b"]
+const PIE_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"]
 
 export default function AdminDashboard() {
   const navigate = useNavigate()

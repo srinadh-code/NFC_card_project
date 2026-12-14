@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createServer } from 'vite'
 import { associateRecipientProducts, validateRecipients } from '../src/lib/checkout-recipients.ts'
 
@@ -44,12 +45,19 @@ before(async () => {
 })
 after(async () => {
   await vite?.close()
-  for (const [key, descriptor] of saved) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
+  for (const [key, descriptor] of saved) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else delete globalThis[key]
+  }
 })
 beforeEach(() => { runtime.states = []; runtime.cursor = 0; runtime.controls = []; store.setState({ lines: [] }) })
 function draw(props = {}) {
   runtime.cursor = 0; runtime.controls = []
-  return renderToStaticMarkup(createElement(ProductDetails, { product, ...props }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
+    createElement(ProductDetails, { product, ...props })))
+  client.clear()
+  return html
 }
 const text = value => typeof value === 'string' ? value : Array.isArray(value) ? value.map(text).join('') : value?.props ? text(value.props.children) : ''
 const click = label => {

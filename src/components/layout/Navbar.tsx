@@ -28,25 +28,9 @@ const NAV_LINKS = [
 ]
 
 function Logo() {
-  const { settings } = usePublicSettings()
   return (
-    <Link to="/" className="flex items-center gap-2.5">
-      <span className="original-theme contents">
-        <BrandMark
-          className="size-11 shrink-0 rounded-full"
-          fallback={
-            // Luxury coin emblem
-            <span className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-[#0B0B0F] ring-2 ring-[#D4AF37]/70">
-              <span className="absolute inset-[3px] rounded-full border border-[#D4AF37]/40" />
-              <span className="relative font-serif text-lg font-bold text-[#D4AF37]">N</span>
-            </span>
-          }
-        />
-      </span>
-      <span className="flex flex-col leading-none">
-        <span className="text-lg font-bold tracking-tight text-foreground">{settings.site_name}</span>
-        <span className="mt-1 text-[11px] font-medium text-muted-foreground">Digital Identity</span>
-      </span>
+    <Link to="/" className="flex min-w-0 shrink-0 items-center">
+      <BrandMark className="h-14 w-40 sm:w-[180px]" />
     </Link>
   )
 }
@@ -121,7 +105,7 @@ export default function Navbar() {
                     {link.label}
                     <span
                       className={cn(
-                        "pointer-events-none absolute inset-x-4 -bottom-0.5 h-0.5 origin-left scale-x-0 rounded-full bg-gradient-brand transition-transform duration-300 group-hover:scale-x-100",
+                        "pointer-events-none absolute inset-x-4 -bottom-0.5 h-0.5 origin-left scale-x-0 rounded-full bg-[var(--palette-orange)] transition-transform duration-300 group-hover:scale-x-100",
                         isActive && "scale-x-100",
                       )}
                     />

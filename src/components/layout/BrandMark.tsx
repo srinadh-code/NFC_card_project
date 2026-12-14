@@ -1,23 +1,25 @@
-import type { ReactNode } from "react"
+import type { CSSProperties } from "react"
 import { cn } from "@/lib/utils"
 import { usePublicSettings } from "@/hooks/usePublicSettings"
 
-/**
- * Renders the Admin-uploaded Company Logo (Admin Dashboard → Settings →
- * General → Branding, backed by GeneralSettings.company_logo_url) wherever
- * the app already shows its own platform brand mark — falls back to that
- * exact existing mark (`fallback`) unchanged when no logo has been
- * uploaded, so nothing changes visually until an Admin actually sets one.
- * Every location below reads through this one component / the same
- * usePublicSettings query, so there is a single place the backend-persisted
- * logo plugs into.
- *
- * Current call sites: Navbar (public site header + mobile menu), Footer
- * (public site), Login (customer sign-in, desktop + mobile header),
- * Register (customer sign-up), AdminLogin, AdminSidebar, CustomerSidebar.
+type BrandMarkProps = {
+  variant?: "full" | "compact" | "icon"
+  width?: number | string
+  height?: number | string
+  className?: string
+  alt?: string
+  fullWidth?: boolean
+}
+
+/** Official artwork, contained without clipping. Admin-uploaded branding stays supported.
+ * Compact uses the complete artwork at a smaller size; no wordmark is recreated.
+ * The original light background preserves the black tagline on dark surfaces.
  */
-export function BrandMark({ fallback, className }: { fallback: ReactNode; className?: string }) {
+export function BrandMark({ variant = "full", width, height, className, alt = "VR's Gateway - THE FUTURE HUB", fullWidth = false }: BrandMarkProps) {
   const { settings } = usePublicSettings()
-  if (!settings.company_logo_url) return <>{fallback}</>
-  return <img src={settings.company_logo_url} alt="Company logo" className={cn("object-cover", className)} />
+  const icon = variant === "icon"
+  const src = settings.company_logo_url || `/branding/vr-gateway-${fullWidth ? "sidebar" : icon ? "icon" : "full"}.png`
+  const style: CSSProperties = { width, height, objectFit: "contain" }
+  return <img src={src} alt={alt} width={fullWidth ? 1663 : icon ? 565 : 1679} height={fullWidth ? 656 : 672}
+    style={style} className={cn("block h-auto max-w-full shrink-0 bg-[#fbfbfb]", fullWidth ? "w-full max-w-none" : icon ? "w-8" : variant === "compact" ? "w-40" : "w-[180px]", className)} />
 }

@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { Link } from "react-router-dom"
 import {
-  Nfc,
   ThumbsUp,
   Camera,
   AtSign,
@@ -79,16 +78,8 @@ export default function Footer() {
           <div className="col-span-2 sm:col-span-3 lg:col-span-2">
             <Link to="/" className="flex items-center gap-2">
               <span className="original-theme contents">
-                <BrandMark
-                  className="size-8 rounded-lg"
-                  fallback={
-                    <span className="flex size-8 items-center justify-center rounded-lg bg-gradient-brand-br text-white">
-                      <Nfc className="size-4" />
-                    </span>
-                  }
-                />
+                <BrandMark />
               </span>
-              <span className="text-base font-bold tracking-tight text-white">{settings.site_name}</span>
             </Link>
             <p className="mt-2.5 max-w-xs text-sm text-[#9CA3AF]">
               Smart NFC digital business cards that help professionals share their contact

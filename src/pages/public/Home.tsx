@@ -77,7 +77,7 @@ export default function Home() {
   return (
     <div>
       {/* Hero */}
-      <section className="relative overflow-hidden bg-background pb-12 pt-12 sm:pt-15 lg:pt-12">
+      <section className="home-hero relative overflow-hidden bg-background pb-12 pt-12 sm:pt-15 lg:pt-12">
         <div className="container-page grid items-center gap-12 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] xl:gap-8">
           <div>
             {isLoading ? (
@@ -96,7 +96,7 @@ export default function Home() {
                 <h1 ref={headingRef} className="relative mt-5 text-4xl font-bold leading-tight tracking-tight text-foreground sm:text-5xl md:text-6xl">
                   <TypewriterText text={hero?.heading_line1 ?? ""} />
                   <br />
-                  <span className="text-gradient-brand"><TypewriterText text={hero?.heading_line2 ?? ""} /></span>
+                  <span className="home-hero-highlight text-gradient-brand"><TypewriterText text={hero?.heading_line2 ?? ""} /></span>
                   <TypewriterCursor />
                 </h1>
                 <p className="mt-6 max-w-lg text-lg text-muted-foreground">{hero?.description}</p>
