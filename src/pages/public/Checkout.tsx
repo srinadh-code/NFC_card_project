@@ -317,7 +317,7 @@ export default function Checkout() {
     // No account yet: verify by OTP, enter details and pay online. The
     // account is created automatically after the payment is verified.
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
         <h1 className="text-3xl font-bold tracking-tight text-foreground">Checkout</h1>
         <div className="mt-8">
           <GuestCheckout />
@@ -430,10 +430,10 @@ export default function Checkout() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
       <h1 className="text-3xl font-bold tracking-tight text-foreground">Checkout</h1>
 
-      <form onSubmit={handleSubmit} noValidate className="mt-8 grid gap-8 lg:grid-cols-3">
+      <form onSubmit={handleSubmit} noValidate className="mt-6 grid gap-4 lg:gap-6 lg:grid-cols-3">
         <div ref={detailsRef} className="space-y-6 lg:col-span-2">
           <section className="rounded-2xl border bg-card p-6 shadow-sm" aria-labelledby="purchaser-heading">
             <h2 id="purchaser-heading" className="text-lg font-semibold text-foreground">Purchaser contact</h2>
@@ -483,7 +483,7 @@ export default function Checkout() {
                 </Button>
               </div>
             ) : addresses.length === 0 ? (
-              <div className="mt-4 flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
+              <div className="mt-4 flex flex-col items-center gap-3 rounded-xl border border-dashed p-5 text-center">
                 <p className="text-sm font-medium text-foreground">No delivery address found.</p>
                 <Button type="button" onClick={() => openAddressForm(null)}>
                   <Plus className="size-4" /> Add Delivery Address

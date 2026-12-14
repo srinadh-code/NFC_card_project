@@ -66,7 +66,7 @@ export default function AdminAccountActivation() {
   })
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Account Activation</h1>
         <p className="text-sm text-muted-foreground">
@@ -122,7 +122,7 @@ export default function AdminAccountActivation() {
               ))}
             </div>
           ) : isError ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+            <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
               Couldn&apos;t load accounts.
               <Button variant="outline" size="sm" onClick={() => refetch()}>
                 Retry
@@ -198,7 +198,7 @@ export default function AdminAccountActivation() {
                   ))}
                   {rows.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
                         No automatically created accounts yet.
                       </TableCell>
                     </TableRow>

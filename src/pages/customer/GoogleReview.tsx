@@ -104,14 +104,14 @@ function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace:
     setTimeout(() => iframe.remove(), 1000)
   }
 
-  return <div className="mx-auto max-w-5xl space-y-6">
+  return <div className="mx-auto max-w-5xl space-y-5">
     <div><h1 className="flex items-center gap-2 text-2xl font-bold"><Star className="size-6 text-primary" />Google Review</h1><p className="mt-1 text-muted-foreground">Manage your Google Maps business destination and NFC card in your existing account.</p></div>
     {!!workspace.groups?.length && <div className="space-y-2"><Label htmlFor="review-group">Review destination</Label><select id="review-group" value={workspace.group_id} onChange={(event) => onSelectGroup(event.target.value)} className="w-full rounded-lg border bg-background p-3 text-foreground">{workspace.groups.map((group) => <option key={group.id} value={group.id}>{group.business_name || (group.configuration === "SHARED" ? "Shared Business Review" : "Individual Review Cards")} {group.order_number ? ` / ${group.order_number}` : ""} / {group.total_cards} {group.total_cards === 1 ? "Card" : "Cards"}</option>)}</select><p className="text-sm text-muted-foreground">{workspace.configuration === "SHARED" ? "All cards in this shared review group use the same Google Review destination." : "Configure the destination for this Review allocation."}</p></div>}
     <div className="grid gap-4 sm:grid-cols-3">
       {[["NFC taps", workspace.stats.taps], ["QR scans", workspace.stats.qr_scans], ["Total opens", workspace.stats.total]].map(([label, value]) => <Card key={label}><CardContent className="p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-bold">{value}</p></CardContent></Card>)}
     </div>
     <p className="text-xs text-muted-foreground">These counts record opens of your review card link. They do not measure submitted Google reviews.</p>
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid gap-4 lg:grid-cols-2">
       <Card><CardHeader><CardTitle>Business settings</CardTitle><CardDescription>Paste your business location link from Google Maps → Share → Copy link, or a direct Google review link. Visitors can open your listing and select Write a review. You can configure it before your physical card arrives.</CardDescription></CardHeader><CardContent>
         <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (!save.isPending) save.mutate() }} className="space-y-4">
           <div className="space-y-2"><Label htmlFor="review-business-name">Business name</Label><Input id="review-business-name" required maxLength={150} value={businessName} onChange={(event) => setBusinessName(event.target.value)} aria-invalid={!!businessNameError} aria-describedby={businessNameError ? "review-business-name-error" : undefined} />{businessNameError && <p id="review-business-name-error" role="alert" className="text-sm text-destructive">{businessNameError}</p>}</div>

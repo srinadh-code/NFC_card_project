@@ -23,12 +23,12 @@ export function AuthStatusCard({
 }) {
   return (
     <div className="fixed inset-0 z-40 flex overflow-y-auto bg-gradient-to-br from-background via-background to-primary/5">
-      <div className="m-auto w-full max-w-md px-4 py-10 sm:px-6">
-        <Link to="/" className="mb-6 flex items-center justify-center gap-2">
+      <div className="m-auto w-full max-w-md px-4 py-6 sm:px-6">
+        <Link to="/" className="mb-4 flex items-center justify-center gap-2">
           <BrandMark />
         </Link>
 
-        <div className="space-y-6 rounded-2xl border border-border bg-card p-6 shadow-xl shadow-primary/5 sm:p-8">
+        <div className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl shadow-primary/5 sm:p-6">
           <div className="space-y-3 text-center">
             <span
               className={cn(

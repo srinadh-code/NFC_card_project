@@ -15,6 +15,7 @@ import { toast } from "sonner"
 import { usePublicSettings } from "@/hooks/usePublicSettings"
 import { buildMailtoHref, buildTelHref } from "@/lib/utils"
 import { BrandMark } from "@/components/layout/BrandMark"
+import "./Footer.css"
 
 const QUICK_LINKS = [
   { to: "/", label: "Home" },
@@ -72,13 +73,13 @@ export default function Footer() {
   }
 
   return (
-    <footer className="bg-[var(--public-navy)]">
+    <footer className="public-footer">
       <div className="container-page py-8 sm:py-10">
         <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6 lg:gap-6">
           <div className="col-span-2 sm:col-span-3 lg:col-span-2">
             <Link to="/" className="flex items-center gap-2">
               <span className="original-theme contents">
-                <BrandMark />
+                <BrandMark width={210} className="footer-logo" />
               </span>
             </Link>
             <p className="mt-2.5 max-w-xs text-sm text-[#9CA3AF]">
@@ -187,7 +188,18 @@ export default function Footer() {
         </div>
       </div>
 
-      <div className="border-t border-white/10">
+      <svg className="footer-waves" viewBox="0 0 1440 40" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="footer-wave-blue" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#0082c6" />
+            <stop offset="100%" stopColor="#087cc1" />
+          </linearGradient>
+        </defs>
+        <path fill="#0082c6" fillOpacity=".2" d="M0 14C240 42 420 0 720 12S1200 40 1440 8V40H0Z" />
+        <path fill="#087cc1" fillOpacity=".45" d="M0 25C280 0 480 40 800 22S1200 8 1440 23V40H0Z" />
+        <path fill="url(#footer-wave-blue)" d="M0 33C300 17 500 40 780 31S1200 19 1440 32V40H0Z" />
+      </svg>
+      <div className="footer-bottom">
         <div className="container-page flex flex-col items-center justify-between gap-2 py-3.5 sm:flex-row">
           <p className="text-xs text-[#9CA3AF]">
             © 2026 {settings.site_name}. All rights reserved.

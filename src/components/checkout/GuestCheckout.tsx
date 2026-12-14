@@ -539,7 +539,7 @@ export function GuestCheckout() {
 
   if (config.isLoading) {
     return (
-      <div className="grid gap-8 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
         <Skeleton className="h-96 rounded-2xl lg:col-span-2" />
         <Skeleton className="h-72 rounded-2xl" />
       </div>
@@ -558,7 +558,7 @@ export function GuestCheckout() {
   ].filter((line) => line.trim())
 
   return (
-    <form onSubmit={handlePay} noValidate className="grid gap-8 lg:grid-cols-3">
+    <form onSubmit={handlePay} noValidate className="grid gap-4 lg:grid-cols-3 lg:gap-6">
       <div className="space-y-6 lg:col-span-2">
         {/* Verified contact (+ the email, when verified by mobile) */}
         <section ref={purchaserDetailsRef} className="rounded-2xl border bg-card p-6 shadow-sm" aria-labelledby="contact-heading">

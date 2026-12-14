@@ -166,7 +166,7 @@ export default function CustomerServices() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Services</h1>
@@ -193,7 +193,7 @@ export default function CustomerServices() {
           ) : query.isError ? (
             <ErrorState error={query.error} onRetry={() => query.refetch()} />
           ) : services.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-6 text-center">
               <Briefcase className="size-6 text-muted-foreground" />
               <p className="text-sm font-medium">No services yet</p>
               <p className="max-w-xs text-xs text-muted-foreground">

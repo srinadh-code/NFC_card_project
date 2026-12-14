@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card"
 export function ProfileNotReady({ onRetry }: { onRetry: () => void }) {
   return (
     <Card className="mx-auto max-w-lg rounded-2xl">
-      <CardContent className="flex flex-col items-center gap-4 py-12 text-center">
+      <CardContent className="flex flex-col items-center gap-4 py-8 text-center">
         <div className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
           <UserRoundPlus className="size-7" />
         </div>

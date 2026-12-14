@@ -28,7 +28,7 @@ export default function TestimonialCard({ testimonial }: TestimonialCardProps) {
       <p className="mt-4 flex-1 text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
         &ldquo;{testimonial.review}&rdquo;
       </p>
-      <div className="mt-6 flex items-center gap-3">
+      <div className="mt-4 flex items-center gap-3">
         <TestimonialAvatar src={testimonial.profile_image} name={testimonial.name} />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">{testimonial.name}</p>

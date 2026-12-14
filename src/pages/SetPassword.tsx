@@ -21,12 +21,12 @@ function firstError(value: unknown): string | undefined {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4 py-6">
       <div className="w-full max-w-md">
-        <div className="mb-6 flex justify-center">
+        <div className="mb-4 flex justify-center">
           <BrandMark />
         </div>
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{children}</div>
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">{children}</div>
       </div>
     </div>
   )

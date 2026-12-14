@@ -48,7 +48,7 @@ export default function MyTestimonials() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">My Testimonials</h1>
@@ -106,7 +106,7 @@ export default function MyTestimonials() {
 
           {testimonials.length === 0 && eligibility?.eligible ? (
             <Card>
-              <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+              <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
                 <MessageSquareQuote className="size-10 text-muted-foreground" />
                 <p className="font-medium">You haven&apos;t written a testimonial yet.</p>
                 <p className="max-w-sm text-sm text-muted-foreground">

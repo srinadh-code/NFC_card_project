@@ -17,7 +17,7 @@ export default function AdminPurchaserDetails() {
   const { data: buyer, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["admin-purchaser", id], queryFn: () => adminPurchaserApi.get(id ?? ""), enabled: !!id, retry: false,
   })
-  if (isLoading) return <div className="space-y-6"><Skeleton className="h-10 w-64" /><Skeleton className="h-32 w-full" /><Skeleton className="h-80 w-full" /></div>
+  if (isLoading) return <div className="space-y-5"><Skeleton className="h-10 w-64" /><Skeleton className="h-32 w-full" /><Skeleton className="h-80 w-full" /></div>
   if (isError || !buyer) return (
     <div className="flex flex-col items-center gap-3 py-24 text-center">
       <h1 className="text-xl font-semibold">{error instanceof ApiError && error.status === 404 ? "Paid purchase not found" : "Unable to load purchase"}</h1>
@@ -28,7 +28,7 @@ export default function AdminPurchaserDetails() {
   )
   const order = buyer.order
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <Link className="hover:underline" to="/admin/purchasers">Purchasers</Link><ChevronRight className="size-3.5" />
         <span className="font-medium text-foreground">{buyer.orderNumber ?? buyer.id}</span>

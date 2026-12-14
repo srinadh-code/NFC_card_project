@@ -260,7 +260,7 @@ function OtherAboutSectionsNote() {
 
 export default function AboutTab() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <AboutPageSection />
       <AboutFeaturesSection />
       <MissionSection />

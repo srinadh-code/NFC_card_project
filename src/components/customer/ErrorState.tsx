@@ -64,7 +64,7 @@ export function ErrorState({ error, onRetry, className }: ErrorStateProps) {
   const handleAction = isSessionExpired ? () => navigate("/login") : onRetry
 
   return (
-    <div className={`flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed py-16 text-center ${className ?? ""}`}>
+    <div className={`flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed py-8 text-center ${className ?? ""}`}>
       <Icon className="size-8 text-muted-foreground" />
       <div>
         <p className="font-medium">{info.title}</p>

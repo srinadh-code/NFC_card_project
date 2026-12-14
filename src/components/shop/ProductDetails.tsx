@@ -92,7 +92,7 @@ export function ProductDetails({
         </nav>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-5">
           <Gallery product={product} reveal={!preview} />
         </div>
@@ -307,9 +307,9 @@ export function ProductDetails({
       )}
 
       {(hasCustomisation || stages.length > 0) && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
           {hasCustomisation && (
-            <section className={cn(panelClass, "p-5 sm:p-6", stages.length > 0 ? "lg:col-span-2" : "lg:col-span-5")}>
+            <section className={cn(panelClass, "p-5", stages.length > 0 ? "lg:col-span-2" : "lg:col-span-5")}>
               <div className="flex items-start gap-3">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <Palette className="size-5" />
@@ -346,7 +346,7 @@ export function ProductDetails({
           )}
 
           {stages.length > 0 && (
-            <section className={cn(panelClass, "p-5 sm:p-6", hasCustomisation ? "lg:col-span-3" : "lg:col-span-5")}>
+            <section className={cn(panelClass, "p-5", hasCustomisation ? "lg:col-span-3" : "lg:col-span-5")}>
               <h3 className="mb-5 text-base font-bold text-foreground">Order &amp; Delivery Timeline</h3>
               {/* Vertical list on phones; one connected row from sm up. */}
               <ol

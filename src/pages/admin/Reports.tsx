@@ -138,7 +138,7 @@ export default function AdminReports() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
         <p className="text-sm text-muted-foreground">Generate and download platform reports</p>
@@ -201,7 +201,7 @@ export default function AdminReports() {
                 ))}
                 {history.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                    <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
                       No reports generated yet.
                     </TableCell>
                   </TableRow>

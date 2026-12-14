@@ -138,7 +138,7 @@ export default function Shop() {
 
   if (isError) {
     return (
-      <div className="px-4 py-24 text-center">
+      <div className="px-4 py-12 text-center">
         <p className="text-muted-foreground">Couldn&apos;t load the cards right now. Please try again shortly.</p>
         <Button variant="outline" className="mt-4" onClick={() => refetch()}>
           Try again
@@ -150,7 +150,7 @@ export default function Shop() {
   if (isLoading) {
     return (
       <div>
-        <PageHeader title="" subtitle="" className="pb-8 pt-10 sm:pb-8 sm:pt-12 lg:pb-10 lg:pt-14" />
+        <PageHeader title="" subtitle="" className="pb-8 pt-8 sm:pb-8 sm:pt-12 lg:pb-10 lg:pt-12" />
         <section className="bg-background px-4 pb-10 pt-8 dark:bg-transparent sm:pb-12 sm:pt-10">
           <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-6 sm:grid-cols-2">
             <Skeleton className="h-96 w-full rounded-[24px]" />
@@ -168,7 +168,7 @@ export default function Shop() {
           <PageHeader
             title={data?.page.page_title ?? ""}
             subtitle={data?.page.page_subtitle}
-            className="pb-8 pt-10 sm:pb-8 sm:pt-12 lg:pb-10 lg:pt-14"
+            className="pb-8 pt-8 sm:pb-8 sm:pt-12 lg:pb-10 lg:pt-12"
           />
           <section className="bg-background px-4 pb-10 pt-8 dark:bg-transparent sm:pb-12 sm:pt-10">
             <div className="mx-auto max-w-[1100px]">
@@ -232,7 +232,7 @@ export default function Shop() {
               profile templates (the NFC Custom card), never for Google
               Review Card. */}
           {availableThemes.length > 0 && (
-            <section ref={themesRef} id="profile-themes" className="scroll-mt-20 px-4 pb-14 pt-10 sm:pb-16 sm:pt-12">
+            <section ref={themesRef} id="profile-themes" className="scroll-mt-20 px-4 pb-8 pt-8 sm:pb-12 sm:pt-10">
               <div className="mx-auto max-w-[1320px]">
                 <div className="mx-auto max-w-2xl text-center">
                   <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">

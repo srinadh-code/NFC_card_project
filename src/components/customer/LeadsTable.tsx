@@ -98,7 +98,7 @@ export function LeadsTable({ pageSize = 10, search = "", status = "", emptyMessa
 
   if (leads.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 py-12 text-center">
+      <div className="flex flex-col items-center gap-2 py-8 text-center">
         <Inbox className="size-8 text-muted-foreground" />
         <p className="text-sm font-medium">No leads yet</p>
         <p className="max-w-sm text-sm text-muted-foreground">

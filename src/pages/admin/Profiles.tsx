@@ -138,7 +138,7 @@ export default function AdminProfiles() {
   const pageItems = profiles
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
@@ -171,7 +171,7 @@ export default function AdminProfiles() {
               ))}
             </div>
           ) : isError ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
               <p className="text-sm text-muted-foreground">
                 {error instanceof ApiError ? error.message : "Could not load profiles."}
               </p>
@@ -259,7 +259,7 @@ export default function AdminProfiles() {
                   ))}
                   {pageItems.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={10} className="py-6 text-center text-muted-foreground">
                         No profiles found.
                       </TableCell>
                     </TableRow>

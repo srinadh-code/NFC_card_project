@@ -123,7 +123,7 @@ export default function AdminSupport() {
   })
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Support</h1>
@@ -251,7 +251,7 @@ export default function AdminSupport() {
                   ))}
                   {tickets.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
                         No tickets found.
                       </TableCell>
                     </TableRow>

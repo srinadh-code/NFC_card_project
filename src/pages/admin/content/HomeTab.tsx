@@ -560,7 +560,7 @@ function OtherHomeSectionsNote() {
 
 export default function HomeTab() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <HeroSection />
       <DemoVideoSection />
       <HeroFeaturesSection />

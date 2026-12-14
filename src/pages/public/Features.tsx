@@ -47,7 +47,7 @@ export default function Features() {
   if (isError) {
     return (
       <div>
-        <p className="py-24 text-center text-muted-foreground">
+        <p className="py-12 text-center text-muted-foreground">
           Couldn&apos;t load this page&apos;s content. Please try again shortly.
         </p>
       </div>
@@ -62,7 +62,7 @@ export default function Features() {
   return (
     <div className="overflow-x-hidden">
       {/* ============ HERO ============ */}
-      <section className="relative overflow-hidden bg-background pb-16 pt-16 sm:pt-20">
+      <section className="relative overflow-hidden bg-background py-(--spacing-section)">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.35]"
           style={{
@@ -73,7 +73,7 @@ export default function Features() {
         />
         <div className="pointer-events-none absolute right-0 top-0 size-[32rem] rounded-full bg-gradient-to-br from-primary/20 to-[var(--public-bright)]/10 blur-[100px]" />
 
-        <div className="relative container-page grid items-center gap-16 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] xl:gap-10">
+        <div className="relative container-page grid items-center gap-8 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] xl:gap-8">
           <div>
             {isLoading ? (
               <div className="space-y-4">
@@ -97,7 +97,7 @@ export default function Features() {
               </>
             )}
 
-            <div className="mt-9 flex flex-wrap gap-4">
+            <div className="mt-6 flex flex-wrap gap-3">
               <Button size="lg" variant="gradient" onClick={() => navigate(page?.primary_cta_url || "/shop")}>
                 {page?.primary_cta_text || "Order Your Card"}
                 <ArrowRight className="size-4" />
@@ -228,7 +228,7 @@ export default function Features() {
       </Dialog>
 
       {/* ============ FEATURE GRID ============ */}
-      <section className="bg-secondary pb-20 pt-14">
+      <section className="bg-secondary py-(--spacing-section)">
         <div className="container-page">
           {isLoading ? (
             <div className="mx-auto max-w-2xl space-y-3 text-center">
@@ -249,7 +249,7 @@ export default function Features() {
           )}
 
           {isLoading ? (
-            <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <Skeleton key={i} className="h-32 w-full" />
               ))}
@@ -257,7 +257,7 @@ export default function Features() {
           ) : (
             data &&
             data.cards.length > 0 && (
-              <div ref={featuresRef} className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <div ref={featuresRef} className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {data.cards.map((f) => {
                   const Icon = resolveIcon(f.icon)
                   return (
@@ -306,13 +306,13 @@ export default function Features() {
 
       {/* ============ ANALYTICS SHOWCASE ============ */}
       {data?.analytics && (
-        <section className="bg-background py-20">
+        <section className="bg-background py-(--spacing-section)">
           <div className="container-page">
-            <div className="relative overflow-hidden rounded-[32px] border border-border bg-card p-8 shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_45px_rgba(0,0,0,0.5)] sm:p-14">
+            <div className="relative overflow-hidden rounded-[32px] border border-border bg-card p-5 shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_45px_rgba(0,0,0,0.5)] sm:p-8">
               <div className="pointer-events-none absolute -left-16 -top-16 size-72 rounded-full bg-primary/15 blur-3xl" />
               <div className="pointer-events-none absolute -bottom-16 -right-16 size-72 rounded-full bg-[var(--public-bright)]/15 blur-3xl" />
 
-              <div className="relative grid items-center gap-12 lg:grid-cols-2">
+              <div className="relative grid items-center gap-8 lg:grid-cols-2">
                 <Reveal>
                   {data.analytics.badge && (
                     <span className="inline-flex items-center rounded-full bg-card px-3 py-1 text-xs font-semibold tracking-wide text-primary shadow-sm">
@@ -365,9 +365,9 @@ export default function Features() {
 
       {/* ============ SHOWCASE ============ */}
       {data?.showcase && (
-        <section className="bg-secondary py-20">
+        <section className="bg-secondary py-(--spacing-section)">
           <div className="container-page">
-            <div className="grid items-center gap-12 lg:grid-cols-2">
+            <div className="grid items-center gap-8 lg:grid-cols-2">
               <Reveal>
                 {data.showcase.badge && (
                   <span className="inline-flex items-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold tracking-wide text-primary">
@@ -405,7 +405,7 @@ export default function Features() {
 
       {/* ============ STATS ============ */}
       {data && data.statistics.length > 0 && (
-        <section className="relative overflow-hidden bg-gradient-brand px-4 py-10 sm:py-12">
+        <section className="relative overflow-hidden bg-gradient-brand px-4 py-(--spacing-section)">
           {/* Hairline boundary — the CTA below shares this same gradient, so
               without it the two sections blur into one tall block. */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-white/20" />

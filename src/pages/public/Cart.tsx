@@ -52,7 +52,7 @@ export default function Cart() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-6xl space-y-3 px-4 py-12">
+      <div className="mx-auto max-w-6xl space-y-3 px-4 py-8 sm:py-10">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-64 w-full rounded-2xl" />
       </div>
@@ -61,7 +61,7 @@ export default function Cart() {
 
   if (lines.length === 0) {
     return (
-      <div className="mx-auto flex max-w-2xl flex-col items-center px-4 py-24 text-center">
+      <div className="mx-auto flex max-w-2xl flex-col items-center px-4 py-12 text-center">
         <div className="flex size-20 items-center justify-center rounded-full bg-primary/10 text-primary">
           <ShoppingCart className="size-10" />
         </div>
@@ -75,10 +75,10 @@ export default function Cart() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
       <h1 className="text-3xl font-bold tracking-tight text-foreground">Your Cart</h1>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-3">
+      <div className="mt-6 grid gap-4 lg:gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
             <Table>

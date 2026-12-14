@@ -115,7 +115,7 @@ export default function CustomerDashboard() {
   const socialClicks = summaryQuery.data?.totals.social_clicks
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Welcome banner */}
       <Card className="overflow-hidden rounded-3xl border-0 bg-gradient-brand-br text-white shadow-glow-primary-lg">
         <CardContent className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">

@@ -38,7 +38,7 @@ export default function About() {
   if (isError) {
     return (
       <div>
-        <p className="py-24 text-center text-muted-foreground">
+        <p className="py-12 text-center text-muted-foreground">
           Couldn&apos;t load this page&apos;s content. Please try again shortly.
         </p>
       </div>
@@ -48,7 +48,7 @@ export default function About() {
   return (
     <div>
       {isLoading ? (
-        <section className="border-b border-border bg-gradient-to-b from-primary/5 to-background px-4 py-10 sm:py-12 lg:py-14">
+        <section className="border-b border-border bg-gradient-to-b from-primary/5 to-background px-4 py-(--spacing-section)">
           <div className="mx-auto max-w-4xl space-y-4 text-center">
             <Skeleton className="mx-auto h-10 w-full max-w-sm" />
             <Skeleton className="mx-auto h-6 w-full max-w-xl" />
@@ -58,13 +58,13 @@ export default function About() {
         <PageHeader
           title={data?.page.page_title ?? ""}
           subtitle={data?.page.page_subtitle}
-          className="py-10 sm:py-12 lg:py-14"
+          className="py-(--spacing-section)"
         />
       )}
 
       {/* Premium hero showcase — story left, NFC card product render right */}
-      <section className="bg-background py-10 sm:py-12 lg:py-14">
-        <div className="container-page grid items-center gap-8 lg:grid-cols-2 lg:gap-12">
+      <section className="bg-background py-(--spacing-section)">
+        <div className="container-page grid items-center gap-6 lg:grid-cols-2 lg:gap-8">
           <div>
             {isLoading ? (
               <div className="space-y-4">
@@ -162,7 +162,7 @@ export default function About() {
       {/* Why Choose VR's GATEWAY — skeleton reserves the space while loading
           so the sections below don't jump when the cards arrive. */}
       {isLoading && (
-        <section className="bg-background py-10 sm:py-12 lg:py-14">
+        <section className="bg-background py-(--spacing-section)">
           <div className="container-page">
             <div className="mx-auto max-w-2xl space-y-3 text-center">
               <Skeleton className="mx-auto h-9 w-full max-w-sm" />
@@ -177,7 +177,7 @@ export default function About() {
         </section>
       )}
       {data && data.why_choose.length > 0 && (
-        <section className="bg-background py-10 sm:py-12 lg:py-14">
+        <section className="bg-background py-(--spacing-section)">
           <div className="container-page">
             <div className="mx-auto max-w-2xl text-center">
               <h2 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Why Choose VR's GATEWAY?</h2>
@@ -210,7 +210,7 @@ export default function About() {
       )}
 
       {/* Built From Experience */}
-      <section className="bg-secondary py-10 sm:py-12 lg:py-14">
+      <section className="bg-secondary py-(--spacing-section)">
         <div className="container-page">
           {isLoading ? (
             <div className="mx-auto max-w-2xl space-y-3 text-center">
@@ -231,7 +231,7 @@ export default function About() {
           <div
             className={
               isLoading || builtImageUrl
-                ? "mt-8 grid gap-8 sm:mt-10 lg:grid-cols-2 lg:gap-12"
+                ? "mt-8 grid gap-8 sm:mt-10 lg:grid-cols-2 lg:gap-8"
                 : "mx-auto mt-6 max-w-2xl text-center"
             }
           >

@@ -60,8 +60,8 @@ export default function AdminLogin() {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-muted/40 px-6 py-10">
-      <div className="w-full max-w-sm space-y-6 rounded-2xl border bg-card p-8 shadow-lg">
+    <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-muted/40 px-4 py-6">
+      <div className="w-full max-w-sm space-y-6 rounded-2xl border bg-card p-6 shadow-lg">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <ShieldCheck className="size-6" />

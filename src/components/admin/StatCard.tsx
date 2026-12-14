@@ -24,7 +24,7 @@ export function StatCard({
   const isPositive = (trend?.value ?? 0) >= 0
   return (
     <Card className={cn("rounded-xl shadow-sm", className)}>
-      <CardContent className="flex items-start justify-between gap-3 px-6">
+      <CardContent className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1.5">
           <span className="text-sm text-muted-foreground">{label}</span>
           <span className="text-2xl font-semibold tracking-tight">{value}</span>

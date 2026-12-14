@@ -104,7 +104,7 @@ export default function CustomerAddresses() {
   })
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Delivery Addresses</h1>
@@ -130,7 +130,7 @@ export default function CustomerAddresses() {
         </div>
       ) : addressesQuery.isError ? (
         <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+          <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
             <p className="text-sm text-muted-foreground">Unable to load your addresses.</p>
             <Button variant="outline" size="sm" onClick={() => addressesQuery.refetch()}>
               Retry
@@ -139,7 +139,7 @@ export default function CustomerAddresses() {
         </Card>
       ) : addresses.length === 0 ? (
         <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
+          <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
             <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
               <MapPin className="size-7" />
             </span>

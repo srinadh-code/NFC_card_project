@@ -255,7 +255,7 @@ export default function AdminOrders() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
@@ -308,7 +308,7 @@ export default function AdminOrders() {
               ))}
             </div>
           ) : isError ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
               <p className="text-sm text-muted-foreground">
                 {errorMessage(error, "Unable to load order details.")}
               </p>

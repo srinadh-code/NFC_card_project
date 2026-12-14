@@ -66,8 +66,8 @@ export default function Contact() {
     <div>
       <PageHeader title="Get in Touch" subtitle="Have a question or need help? We'd love to hear from you." />
 
-      <section className="bg-background px-4 py-16">
-        <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-2">
+      <section className="bg-background px-4 py-(--spacing-section)">
+        <div className="mx-auto grid max-w-6xl gap-6 lg:gap-8 lg:grid-cols-2">
           <div className="space-y-6">
             {INFO.filter((item) => item.value).map((item) => (
               <div

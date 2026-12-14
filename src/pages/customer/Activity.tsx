@@ -54,7 +54,7 @@ function EventTable({ feed }: { feed: Feed }) {
   const pagination = query.data?.pagination
 
   if (events.length === 0) {
-    return <p className="py-12 text-center text-sm text-muted-foreground">{meta.empty}</p>
+    return <p className="py-8 text-center text-sm text-muted-foreground">{meta.empty}</p>
   }
 
   return (
@@ -130,7 +130,7 @@ export default function CustomerActivity() {
   if (!customer) return null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">Activity</h1>
         <p className="text-sm text-muted-foreground">Real, timestamped events recorded on your card and profile.</p>

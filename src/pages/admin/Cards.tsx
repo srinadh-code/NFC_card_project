@@ -297,7 +297,7 @@ export default function AdminCards() {
   const totalPages = Math.max(1, data?.numPages ?? 1)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">NFC Cards</h1>
@@ -376,7 +376,7 @@ export default function AdminCards() {
               ))}
             </div>
           ) : failed ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
               <p className="text-sm text-muted-foreground">{errorMessage(failure, "Could not load cards.")}</p>
               <Button variant="outline" size="sm" onClick={() => retry()}>
                 Retry
@@ -394,7 +394,7 @@ export default function AdminCards() {
                 else next.add(group.key)
                 return next
               })} renderRow={renderRow} />)}
-              {!groupQuery.data?.data.length && <p className="py-10 text-center text-muted-foreground">No cards found.</p>}
+              {!groupQuery.data?.data.length && <p className="py-6 text-center text-muted-foreground">No cards found.</p>}
             </div>
             <p className="text-xs text-muted-foreground">{groupQuery.data?.matchingCardCount ?? 0} matching physical cards across {groupQuery.data?.profileCount ?? 0} profiles. Unassigned, Review and legacy sections are listed separately.</p>
             <TablePagination page={groupPage} totalPages={groupQuery.data?.numPages ?? 1} onPageChange={setGroupPage} totalItems={groupQuery.data?.count ?? 0} pageSize={PAGE_SIZE} />

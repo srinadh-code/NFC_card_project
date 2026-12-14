@@ -138,13 +138,13 @@ export default function AdminSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-muted-foreground">Manage platform-wide configuration</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[220px_1fr]">
         <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
           {SECTIONS.map((s) => (
             <button
@@ -172,7 +172,7 @@ export default function AdminSettings() {
                   Basic information shown on the public website — header, footer, contact page, prices and dates.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-8">
+              <CardContent className="flex flex-col gap-5">
                 {general.isLoading ? (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {Array.from({ length: 6 }).map((_, i) => (
