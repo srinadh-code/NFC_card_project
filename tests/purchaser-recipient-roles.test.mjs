@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, beforeEach, test } from "node:test"
 import { createElement } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderToStaticMarkup } from "react-dom/server"
 import * as reactRouter from "react-router-dom"
 import { createServer } from "vite"
@@ -118,4 +119,33 @@ test("a session without a token reaches neither", () => {
   api.clearTokens("customer")
   assert.ok(!render("/dashboard").includes("CUSTOMER-DASHBOARD"))
   assert.ok(!render("/orders").includes("MY-ORDERS"))
+})
+
+
+test("recipient activation updates the same purchaser session without a new identity", () => {
+  signIn(customer(["PURCHASER"]))
+  assert.equal(auth.isRecipientUser(auth.useCustomerSessionStore.getState().user), false)
+  assert.ok(!render("/dashboard").includes("CUSTOMER-DASHBOARD"))
+  signIn(customer(["PURCHASER", "RECIPIENT"]))
+  assert.equal(auth.useCustomerSessionStore.getState().user.id, 7)
+  assert.ok(render("/dashboard").includes("CUSTOMER-DASHBOARD"))
+  assert.ok(render("/orders").includes("MY-ORDERS"))
+})
+
+
+test("dashboard switch links follow the authoritative recipient capability", async () => {
+  const { PurchaserSidebar } = await vite.ssrLoadModule("/src/components/layout/PurchaserSidebar.tsx")
+  const { CustomerSidebar } = await vite.ssrLoadModule("/src/components/layout/CustomerSidebar.tsx")
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const sidebar = (Component) => renderToStaticMarkup(createElement(QueryClientProvider, { client },
+    createElement(router.MemoryRouter, null, createElement(Component))))
+  try {
+    signIn(customer(["PURCHASER"]))
+    assert.ok(!sidebar(PurchaserSidebar).includes("Switch to Customer Dashboard"))
+    signIn(customer(["PURCHASER", "RECIPIENT"]))
+    assert.ok(sidebar(PurchaserSidebar).includes("Switch to Customer Dashboard"))
+    assert.ok(sidebar(CustomerSidebar).includes("Switch to Purchaser Dashboard"))
+  } finally {
+    client.clear()
+  }
 })
