@@ -58,6 +58,7 @@ def send_order_confirmation_email(user, order):
         "This link is private to your order - please don't share it."
     )
     html = (
+        render_to_string("accounts/emails/logo.html") +
         f"<p>Hi {escape(greeting)},</p>"
         f"<p>Thanks for your order - <strong>{escape(order_number)}</strong> has been placed.</p>"
         f'<p><a href="{escape(tracking_link)}">Track Your Order</a></p>'
