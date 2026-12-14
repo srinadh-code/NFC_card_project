@@ -4,9 +4,8 @@ Expected failures explicitly track findings awaiting approval; they are not
 evidence of a completed fix. All records live in Django's disposable test DB.
 """
 from decimal import Decimal
-from unittest import expectedFailure, mock
+from unittest import mock
 
-from django.test import tag
 from django.urls import reverse
 
 from common import discounts
@@ -64,7 +63,7 @@ class OrderOwnershipSecurityTests(AuthenticatedAPITestCase):
 
     def test_both_public_tracking_routes_share_ip_limit_even_after_sign_in(self):
         self.client.force_authenticate(None)
-        public_url = reverse("public-track-order", args=[self.other_order.order_number])
+        public_url = reverse("public-track-order", args=[self.other_order.order_number]) + f"?token={self.other_order.tracking_token}"
         token_url = reverse("public-order-tracking") + f"?order={self.other_order.pk}&token={self.other_order.tracking_token}"
         for attempt in range(60):
             response = self.client.get(public_url if attempt % 2 == 0 else token_url)
@@ -74,12 +73,8 @@ class OrderOwnershipSecurityTests(AuthenticatedAPITestCase):
         self.assertEqual(self.client.get(token_url).status_code, 429)
         self.assertEqual(self.client.get(public_url, REMOTE_ADDR="192.0.2.19").status_code, 200)
 
-    @tag("pending_security_approval")
-    @expectedFailure
-    def test_short_public_tracking_code_does_not_expose_payment_information(self):
-        """Open finding: a six-digit public code exposes private payment data."""
+    def test_public_tracking_code_alone_cannot_expose_payment_information(self):
         self.client.force_authenticate(None)
         response = self.client.get(reverse("public-track-order", args=[self.other_order.order_number]))
-        self.assertEqual(response.status_code, 200)
-        body = response.data["data"]
-        self.assertFalse({"amount", "total", "payment_status", "items"} & body.keys())
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn("data", response.data)

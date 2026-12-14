@@ -1,24 +1,8 @@
-"""Purchaser / recipient roles for CUSTOMER accounts.
+"""Roles derived from orders and cards, gated by initial recipient setup.
 
-One login (`User.role == CUSTOMER`) can hold either or both roles. They are
-derived from existing records rather than stored, so they always match the
-orders and cards themselves and need no migration:
-
-* PURCHASER — owns at least one order (``Order.customer``).
-* RECIPIENT — may use the Customer Dashboard and digital profile. Every
-  customer account except a purchaser-only one: an account that paid for
-  cards for other people is a recipient only if it also holds a card (a
-  paid recipient allocation — ``OrderRecipient.user``, linked by
-  accounts.onboarding when the order is paid — or an NFC card), has a
-  legacy paid order from before recipient rows existed, or has a profile
-  it customized. This is the rule the admin Customers directory already
-  used (admin_api.customers.services); accounts with no paid
-  purchase-for-others keep the access they always had.
-
-Buying cards for other people therefore never grants the digital-profile
-side. When a purchaser later enters their own email as a recipient, payment
-links that allocation to the same account and the RECIPIENT role appears —
-same user, same password, no duplicate account.
+A purchaser login does not complete recipient activation. Existing customer
+entitlements are retained; newly pending purchaser/recipients must complete
+recipient setup before RECIPIENT is returned to clients or permissions.
 """
 
 from django.db.models import Exists, OuterRef, Q
@@ -58,7 +42,8 @@ def recipient_condition(user_field="pk"):
     bought_for_others = Exists(Order.objects.filter(customer_id=user_ref, payment_status=paid, recipients__isnull=False))
     customized = Exists(Profile.objects.filter(user_id=user_ref).filter(customized_profile_condition()))
     role = Q(role=User.Role.CUSTOMER) if user_field == "pk" else Q(user__role=User.Role.CUSTOMER)
-    return role & Q(
+    activated = Q(recipient_setup_required=False) if user_field == "pk" else Q(user__recipient_setup_required=False)
+    return role & activated & Q(
         ~Q(bought_for_others) | Q(allocated) | Q(has_card) | Q(legacy_order) | Q(customized)
     )
 

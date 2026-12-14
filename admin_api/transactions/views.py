@@ -20,6 +20,7 @@ def _filtered_transactions(request):
         search_filter = Q(order__customer__full_name__icontains=search) | Q(
             order__customer__email__icontains=search
         )
+        search_filter |= Q(order__order_number__icontains=search)
         if search.isdigit():
             search_filter |= Q(id=int(search)) | Q(order_id=int(search))
         qs = qs.filter(search_filter)

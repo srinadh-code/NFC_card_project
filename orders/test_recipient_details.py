@@ -155,7 +155,7 @@ class PurchaserOrderRecipientDetailsTests(APITestCase):
         order = self.order(["Kavya"])
         self.client.force_authenticate(None)
         responses = [
-            self.client.get(reverse("public-track-order", args=[order.order_number])),
+            self.client.get(reverse("public-track-order", args=[order.order_number]), {"token": str(order.tracking_token)}),
             self.client.get(reverse("public-order-tracking"), {"order": order.pk, "token": str(order.tracking_token)}),
         ]
         for response in responses:

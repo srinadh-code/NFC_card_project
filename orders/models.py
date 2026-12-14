@@ -1,9 +1,7 @@
-import random
-import string
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, router, transaction
 
 # The 5-step fulfilment pipeline every non-cancelled order moves through.
 # Modeled as explicit nullable timestamps (rather than a JSON blob) so each
@@ -17,21 +15,42 @@ TRACKING_STEPS = [
     ("delivered_at", "Delivered"),
 ]
 
-ORDER_NUMBER_PREFIX = "NXTRK"
+class OrderNumberSequence(models.Model):
+    """Persistent annual high-water mark; independent of order deletion."""
+    year = models.PositiveIntegerField(primary_key=True)
+    value = models.PositiveIntegerField(default=0)
 
 
-def generate_order_number():
-    """A short, public-safe order code (e.g. "NXTRK483920") — what a
-    customer types into the public /track-order page. Deliberately not
-    derived from the numeric `id` (so codes aren't sequentially guessable)
-    and never exposed to a lookup other than order_number itself. Retries
-    on the astronomically unlikely event of a collision across the
-    900,000 possible 6-digit suffixes."""
-    for _ in range(20):
-        candidate = ORDER_NUMBER_PREFIX + "".join(random.choices(string.digits, k=6))
-        if not Order.objects.filter(order_number=candidate).exists():
-            return candidate
-    raise RuntimeError("Could not generate a unique order number.")
+def lock_sqlite_order_writes(using="default"):
+    """Acquire SQLite's writer lock before reading checkout state.
+
+    PostgreSQL uses the existing select_for_update locks instead. A no-op
+    UPDATE locks even an empty sequence table without consuming an ID.
+    Call only at the start of an atomic checkout transaction.
+    """
+    from django.db import connections
+    connection = connections[using]
+    if connection.vendor == "sqlite":
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE orders_ordernumbersequence SET value = value WHERE year = 0")
+
+
+def generate_order_number(using="default"):
+    from django.utils import timezone
+    from django.db import connections
+    year = timezone.now().astimezone(timezone.get_default_timezone()).year
+    # An atomic upsert takes the database write lock on SQLite and the row
+    # lock on PostgreSQL, including when this year's row does not yet exist.
+    with connections[using].cursor() as cursor:
+        cursor.execute(
+            'INSERT INTO orders_ordernumbersequence (year, value) VALUES (%s, 1) '
+            'ON CONFLICT (year) DO UPDATE SET value = orders_ordernumbersequence.value + 1 '
+            'RETURNING value', [year],
+        )
+        value = cursor.fetchone()[0]
+    if value > 999999:
+        raise ValueError("Annual order number capacity exceeded.")
+    return f"VRG-{year}-{value:06d}"
 
 
 class Order(models.Model):
@@ -152,9 +171,15 @@ class Order(models.Model):
         return f"Order #{self.id} ({self.customer.email})"
 
     def save(self, *args, **kwargs):
-        if not self.order_number:
-            self.order_number = generate_order_number()
-        super().save(*args, **kwargs)
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            if not self._state.adding:
+                original = type(self).objects.using(using).get(pk=self.pk).order_number
+                if original != self.order_number:
+                    raise ValueError("Order numbers cannot be changed after creation.")
+            elif not self.order_number:
+                self.order_number = generate_order_number(using)
+            super().save(*args, **kwargs)
 
     @property
     def total(self):

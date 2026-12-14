@@ -119,8 +119,8 @@ class MultiRecipientPaymentTests(APITestCase):
         self.assertEqual(order.recipients.filter(user=order.customer).count(), 1)
         self.assertEqual(Profile.objects.filter(user=order.customer).count(), 1)
         customers = self.as_admin_get("admin-customers")
-        self.assertEqual(len(customers), 3)
-        self.assertIn("rahul@example.com", [c["email"] for c in customers])
+        self.assertEqual(len(customers), 2)
+        self.assertNotIn("rahul@example.com", [c["email"] for c in customers])
 
     def test_duplicate_normalized_emails_are_rejected_without_changing_existing_accounts(self):
         person = make_user(email="priya@example.com", full_name="Original name", phone="9000000002")

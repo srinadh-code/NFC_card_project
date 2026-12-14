@@ -66,6 +66,7 @@ class AdminDashboardView(APIView):
             "recent_orders": [
                 {
                     "id": o.id,
+                    "order_number": o.order_number,
                     "customer_name": o.customer.full_name,
                     "total": o.total,
                     "status": o.status,

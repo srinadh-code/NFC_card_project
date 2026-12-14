@@ -254,7 +254,7 @@ class PurchaserSetupTests(APITestCase):
         self.assertEqual(self._recipient_messages(), [])
         self.assertEqual(order.recipients.get().user_id, order.customer_id)
         self._processing(order)
-        self.assertEqual(self._check(purchaser_token).status_code, 400)
+        self.assertEqual(self._check(purchaser_token).status_code, 200)
         self.assertEqual([message.to for message in self._recipient_messages()], [["srinadh@example.com"]])
         self.assertEqual(self._complete(self._token(self._recipient_messages()[0]), purpose="recipient").status_code, 200)
         self.assertEqual(Profile.objects.filter(user=order.customer).count(), 1)
@@ -281,13 +281,13 @@ class PurchaserSetupTests(APITestCase):
         self.assertEqual(second_result.data["data"]["purchaser_setup"], "active")
         self._processing(second)
         self.assertEqual(len(self._setup_messages()), 1)
-        self.assertEqual(self._recipient_messages(), [])
+        self.assertEqual(len(self._recipient_messages()), 1)
         self.assertEqual(User.objects.filter(email="srinadh@example.com").count(), 1)
         self.assertEqual(Profile.objects.filter(user=first.customer).count(), 1)
         self.client.force_authenticate(first.customer)
         self.assertCountEqual([entry["id"] for entry in self.client.get(reverse("my-orders")).data["data"]], [first.pk, second.pk])
 
-    def test_pending_purchaser_becoming_recipient_has_no_competing_valid_setup_paths(self):
+    def test_pending_purchaser_and_recipient_have_separate_purpose_bound_setup_paths(self):
         _, _, first = self._buy(["other@example.com"])
         purchaser_token = self._token()
         _, _, second = self._buy(["srinadh@example.com"])
@@ -298,7 +298,7 @@ class PurchaserSetupTests(APITestCase):
         valid_paths = int(self._check(purchaser_token).status_code == 200)
         for message in recipient_messages:
             valid_paths += int(self._check(self._token(message), purpose="recipient").status_code == 200)
-        self.assertEqual(valid_paths, 1)
+        self.assertEqual(valid_paths, 2)
         self.assertEqual(User.objects.filter(email="srinadh@example.com").count(), 1)
         self.assertEqual(Profile.objects.filter(user=first.customer).count(), 1)
 

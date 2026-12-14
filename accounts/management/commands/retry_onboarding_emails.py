@@ -1,4 +1,5 @@
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 
 from accounts import onboarding
 from accounts.emails import PERMANENT_RECIPIENT_FAILURE_CODES
@@ -14,8 +15,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         pending = CustomerOnboarding.objects.select_related("user").filter(
+            Q(user__must_change_password=True) | Q(user__recipient_setup_required=True),
             email_status=CustomerOnboarding.EmailStatus.FAILED,
-            user__must_change_password=True,
             credentials_issued_at__isnull=False,
         ).exclude(email_last_error__in=PERMANENT_RECIPIENT_FAILURE_CODES)
         count = 0

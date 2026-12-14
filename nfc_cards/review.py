@@ -47,6 +47,8 @@ def digital_profiles(queryset):
 def product_access(user):
     if not getattr(user, "is_authenticated", False) or user.role != "CUSTOMER":
         return False, False
+    if user.recipient_setup_required:
+        return False, False
     cards = NfcCard.objects.filter(user=user)
     paid = OrderRecipient.objects.filter(user=user, order__payment_status=Order.PaymentStatus.PAID).exclude(
         order__status=Order.Status.CANCELLED

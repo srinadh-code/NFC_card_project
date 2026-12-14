@@ -84,7 +84,7 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
         return sum(card.status == "ACTIVE" for card in obj.user.nfc_cards.all())
 
     def get_activation_status(self, obj):
-        return "PENDING" if obj.user.must_change_password else "ACTIVATED"
+        return "PENDING" if obj.user.recipient_activation_pending else "ACTIVATED"
 
 
 class AdminCustomerDetailSerializer(AdminCustomerListSerializer):

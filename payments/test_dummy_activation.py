@@ -581,6 +581,10 @@ class DummyPaymentActivationTests(APITestCase):
     # --- existing customers -------------------------------------------------
     def test_existing_customer_order_links_to_account_without_touching_password(self):
         existing = make_user(email="regular@example.com", password="Exist@123", full_name="Regular")
+        from profiles.models import Profile
+        prior_profile = Profile.ensure_for_user(existing)
+        prior_profile.company = "Existing recipient business"
+        prior_profile.save(update_fields=["company"])
         old_hash = existing.password
         _, first = self._buy(email="Regular@Example.com")
         _, second = self._buy(

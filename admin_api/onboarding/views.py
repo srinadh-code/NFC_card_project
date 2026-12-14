@@ -59,17 +59,17 @@ class AdminOnboardingListView(APIView):
             qs = qs.filter(email_status=email_status)
         activation = request.query_params.get("activation", "").strip().upper()
         if activation == "ACTIVATED":
-            qs = qs.filter(user__must_change_password=False)
+            qs = qs.filter(user__must_change_password=False, user__recipient_setup_required=False)
         elif activation == "PENDING_PROCESSING":
-            qs = qs.filter(user__must_change_password=True, credentials_issued_at__isnull=True)
+            qs = qs.filter(Q(user__must_change_password=True) | Q(user__recipient_setup_required=True), credentials_issued_at__isnull=True)
         elif activation == "EMAIL_SENT":
-            qs = qs.filter(user__must_change_password=True, credentials_issued_at__isnull=False,
+            qs = qs.filter(Q(user__must_change_password=True) | Q(user__recipient_setup_required=True), credentials_issued_at__isnull=False,
                            email_status=CustomerOnboarding.EmailStatus.SENT)
         elif activation == "EMAIL_QUEUED":
-            qs = qs.filter(user__must_change_password=True, credentials_issued_at__isnull=False,
+            qs = qs.filter(Q(user__must_change_password=True) | Q(user__recipient_setup_required=True), credentials_issued_at__isnull=False,
                            email_status=CustomerOnboarding.EmailStatus.PENDING)
         elif activation == "EMAIL_FAILED":
-            qs = qs.filter(user__must_change_password=True, credentials_issued_at__isnull=False,
+            qs = qs.filter(Q(user__must_change_password=True) | Q(user__recipient_setup_required=True), credentials_issued_at__isnull=False,
                            email_status=CustomerOnboarding.EmailStatus.FAILED)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
@@ -93,7 +93,7 @@ class AdminOnboardingResendView(APIView):
                 errors={"code": "not_recipient"},
                 status=400,
             )
-        if not item.user.must_change_password:
+        if not item.user.recipient_activation_pending:
             return error("This customer has already activated their account.", status=400)
         if item.credentials_issued_at is None:
             return error(

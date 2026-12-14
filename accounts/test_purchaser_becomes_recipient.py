@@ -133,7 +133,7 @@ class PurchaserBecomesRecipientTests(APITestCase):
 
     # -- C. existing purchaser becomes recipient -------------------------
 
-    def test_activated_purchaser_buying_for_themselves_gets_card_ready_email_and_both_dashboards(self):
+    def test_activated_purchaser_requires_recipient_setup_before_both_dashboards(self):
         self._buy(A, [B])
         self._activate_purchaser()
         buyer = User.objects.get(email=A)
@@ -145,15 +145,15 @@ class PurchaserBecomesRecipientTests(APITestCase):
         self.assertEqual(order.recipients.get().user_id, buyer.pk)
 
         self._processing(order)
-        notices = self._ready_notices(A)
-        self.assertEqual(len(notices), 1, "the existing account is told its card is ready")
-        self.assertNotIn("token=", notices[0].body, "an active account is never sent a password link")
-        self.assertIn("/login", notices[0].body)
-        self.assertEqual(self._messages_to(A, onboarding.ACTIVATION_SUBJECT), [])
-        self.assertEqual(len(self._setup_messages()), 1, "no second purchaser setup email")
-
+        self.assertEqual(self._ready_notices(A), [])
+        self.assertEqual(len(self._messages_to(A, onboarding.ACTIVATION_SUBJECT)), 1)
         buyer.refresh_from_db()
         self.assertEqual(buyer.password, password_hash)
+        self.assertEqual(roles_for(buyer), ["PURCHASER"])
+        self._activate_recipient(A)
+
+        buyer.refresh_from_db()
+        self.assertTrue(buyer.check_password(PASSWORD))
         self.assertEqual(User.objects.filter(email__iexact=A).count(), 1)
         self.assertEqual(Profile.objects.filter(user=buyer).count(), 1)
         self._both_dashboards(A)
@@ -162,7 +162,7 @@ class PurchaserBecomesRecipientTests(APITestCase):
         # moved back and forth) sends nothing new.
         with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(onboarding.start_activation_for_order(order, sync=True), "active")
-        self.assertEqual(len(self._ready_notices(A)), 1)
+        self.assertEqual(len(self._messages_to(A, onboarding.ACTIVATION_SUBJECT)), 1)
         self.assertEqual(order.recipients.get().invitation_status, "SENT")
 
     def test_pending_purchaser_buying_for_themselves_gets_one_recipient_activation_path(self):
@@ -173,8 +173,8 @@ class PurchaserBecomesRecipientTests(APITestCase):
         activation = self._messages_to(A, onboarding.ACTIVATION_SUBJECT)
         self.assertEqual(len(activation), 1)
         self.assertEqual(len(self._setup_messages()), 1)
-        # The older purchaser link no longer works; the recipient one does.
-        self.assertNotEqual(self._complete(purchaser_token).status_code, 200)
+        # Purchaser setup remains valid without granting recipient access.
+        self.assertEqual(self._complete(purchaser_token).status_code, 200)
         self._activate_recipient(A)
         self.assertEqual(User.objects.filter(email__iexact=A).count(), 1)
         self._both_dashboards(A)
@@ -221,8 +221,11 @@ class PurchaserBecomesRecipientTests(APITestCase):
         self._buy(A, [B])
         self._activate_purchaser()
         order = self._buy(A, [A])
-        tokens_before = EmailOTP.objects.filter(user__email=A).count()
         self._processing(order)
+        self._activate_recipient(A)
+        tokens_before = EmailOTP.objects.filter(user__email=A).count()
+        with self.captureOnCommitCallbacks(execute=True):
+            onboarding.start_activation_for_order(order, sync=True)
         self.assertEqual(EmailOTP.objects.filter(user__email=A).count(), tokens_before)
 
     def test_card_ready_delivery_failure_never_blocks_processing_and_is_recorded_for_retry(self):
@@ -232,13 +235,85 @@ class PurchaserBecomesRecipientTests(APITestCase):
         with mock.patch("accounts.onboarding.send_email", side_effect=RuntimeError("smtp down")):
             self._processing(order)  # still 200 — asserted inside the fixture
         allocation = order.recipients.get()
-        self.assertEqual(allocation.invitation_status, "FAILED")
+        self.assertEqual(User.objects.get(email=A).onboarding.email_status, "FAILED")
         self.assertIsNone(allocation.invitation_sent_at)
         self.assertEqual(self._ready_notices(A), [])
         # The cleared claim lets the next activation run deliver it.
         with self.captureOnCommitCallbacks(execute=True):
             onboarding.start_activation_for_order(order, sync=True)
-        self.assertEqual(len(self._ready_notices(A)), 1)
+        self.assertEqual(len(self._messages_to(A, onboarding.ACTIVATION_SUBJECT)), 1)
+
+
+    def test_self_and_other_require_independent_recipient_activation(self):
+        order = self._buy(A, [A, B])
+        self._activate_purchaser()
+        auth = self._login(A)
+        self.assertEqual(auth["user"]["roles"], ["PURCHASER"])
+        headers = {"HTTP_AUTHORIZATION": f"Bearer {auth['access']}"}
+        self.assertEqual(self.client.get(reverse("my-orders"), **headers).status_code, 200)
+        for url in ("customer-dashboard", "profile-me"):
+            self.assertEqual(self.client.get(reverse(url), **headers).status_code, 403)
+        buyer = User.objects.get(email=A)
+        password_hash = buyer.password
+        self._processing(order)
+        self.assertEqual(len(self._messages_to(A, onboarding.ACTIVATION_SUBJECT)), 1)
+        self.assertEqual(len(self._messages_to(B, onboarding.ACTIVATION_SUBJECT)), 1)
+        buyer.refresh_from_db()
+        self.assertEqual(buyer.password, password_hash)
+        self.assertFalse(buyer.must_change_password)
+        self.assertTrue(buyer.recipient_setup_required)
+        self.assertEqual(self.client.get(reverse("customer-dashboard"), **headers).status_code, 403)
+        with self.captureOnCommitCallbacks(execute=True):
+            onboarding.start_activation_for_order(order, sync=True)
+        self.assertEqual(len(self._recipient_messages()), 2)
+        self._activate_recipient(A)
+        self._activate_recipient(B)
+        self._both_dashboards(A)
+        self.assertEqual(User.objects.filter(email=A).count(), 1)
+        self.assertEqual(Profile.objects.filter(user__email=A).count(), 1)
+        self.assertEqual(self.client.get(reverse("auth-me"), **headers).data["data"]["roles"], ["PURCHASER", "RECIPIENT"])
+
+    def test_shared_self_owner_must_complete_recipient_setup(self):
+        payload = self._payload(A, [A])
+        payload["items"][0]["qty"] = 3
+        payload["items"][0]["profile_configuration"] = "SHARED"
+        _, order = self._pay(self._checkout(payload))
+        self._activate_purchaser()
+        self.assertEqual(roles_for(User.objects.get(email=A)), ["PURCHASER"])
+        self._processing(order)
+        self.assertEqual(len(self._messages_to(A, onboarding.ACTIVATION_SUBJECT)), 1)
+        self._activate_recipient(A)
+        self._both_dashboards(A)
+        self.assertEqual(order.recipients.count(), 3)
+        self.assertEqual(Profile.objects.filter(user__email=A).count(), 1)
+
+
+    def test_existing_purchaser_receiving_from_another_buyer_needs_initial_setup(self):
+        self._buy(A, [B])
+        self._activate_purchaser()
+        order = self._buy(C, [A])
+        self.assertEqual(roles_for(User.objects.get(email=A)), ["PURCHASER"])
+        self._processing(order)
+        self.assertEqual(len(self._messages_to(A, onboarding.ACTIVATION_SUBJECT)), 1)
+        self._activate_recipient(A)
+        self._both_dashboards(A)
+
+
+    def test_migration_retains_pending_recipient_requirement_without_disabling_active_users(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+        from django.db import connection
+        self._buy(A, [A, B])
+        User.objects.filter(email=A).update(recipient_setup_required=False)
+        migrate = import_module("accounts.migrations.0009_user_recipient_setup_required")
+        migrate.preserve_pending_recipient_setup(apps, SimpleNamespace(connection=connection))
+        self.assertTrue(User.objects.get(email=A).recipient_setup_required)
+        self.assertFalse(User.objects.get(email=B).recipient_setup_required)
+        self._activate_purchaser()
+        User.objects.filter(email=A).update(recipient_setup_required=False)
+        migrate.preserve_pending_recipient_setup(apps, SimpleNamespace(connection=connection))
+        self.assertFalse(User.objects.get(email=A).recipient_setup_required)
 
 
 # Only the fixture methods are borrowed; keep the runner from collecting

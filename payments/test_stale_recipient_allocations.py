@@ -40,7 +40,8 @@ class StaleRecipientAllocationTests(APITestCase):
         self.assertEqual((order.customer_id, slot.user_id), (buyer.pk, buyer.pk))
         self.assertEqual(slot.email_allocation_id, allocation.pk)
         self.assertEqual(buyer.password, password)
-        self.assertEqual(roles_for(buyer), ["PURCHASER", "RECIPIENT"])
+        self.assertEqual(roles_for(buyer), ["PURCHASER"])
+        self.assertTrue(buyer.recipient_setup_required)
         self.assertEqual(User.objects.filter(email__iexact=email).count(), 1)
         self.assertEqual(RecipientEmailAllocation.objects.filter(normalized_email=email).count(), 1)
 

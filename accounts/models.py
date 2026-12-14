@@ -72,6 +72,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     # is ignored and common.authentication rejects any JWT, so no customer
     # API is reachable before activation.
     must_change_password = models.BooleanField(default=False)
+    # Purchaser login and initial recipient activation are separate capabilities.
+    recipient_setup_required = models.BooleanField(default=False)
     # No longer used (the old emailed temporary password); kept so existing
     # rows and migrations stay valid.
     temporary_password_expires_at = models.DateTimeField(null=True, blank=True)
@@ -89,6 +91,10 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.email
+
+    @property
+    def recipient_activation_pending(self):
+        return self.must_change_password or self.recipient_setup_required
 
     @property
     def avatar_url(self):
@@ -270,7 +276,8 @@ class EmailOTP(models.Model):
         with transaction.atomic():
             User.objects.select_for_update(no_key=True).get(pk=user.pk)
             cls._supersede(user, cls.Purpose.ACTIVATE)
-            cls._supersede(user, cls.Purpose.PURCHASER)
+            if not user.recipient_setup_required:
+                cls._supersede(user, cls.Purpose.PURCHASER)
             raw_secret = secrets.token_urlsafe(32)
             otp = cls.objects.create(
                 user=user,
@@ -286,7 +293,8 @@ class EmailOTP(models.Model):
         with transaction.atomic():
             User.objects.select_for_update(no_key=True).get(pk=user.pk)
             cls._supersede(user, cls.Purpose.PURCHASER)
-            cls._supersede(user, cls.Purpose.ACTIVATE)
+            if not user.recipient_setup_required:
+                cls._supersede(user, cls.Purpose.ACTIVATE)
             raw_secret = secrets.token_urlsafe(32)
             otp = cls.objects.create(
                 user=user,
@@ -313,7 +321,10 @@ class EmailOTP(models.Model):
         secret = f"{otp.user.email.strip().lower()}:{raw_secret}" if otp is not None and purpose == cls.Purpose.PURCHASER else raw_secret
         if otp is None or not raw_secret or not check_password(secret, otp.code_hash):
             return cls.LINK_INVALID, None
-        if otp.is_used or not otp.user.must_change_password:
+        pending = otp.user.must_change_password or (
+            purpose == cls.Purpose.ACTIVATE and otp.user.recipient_setup_required
+        )
+        if otp.is_used or not pending:
             return cls.LINK_USED, otp
         if otp.is_expired:
             return cls.LINK_EXPIRED, otp
@@ -441,7 +452,7 @@ class CustomerOnboarding(models.Model):
 
     @property
     def account_status(self):
-        if not self.user.must_change_password:
+        if not self.user.must_change_password and not self.user.recipient_setup_required:
             return self.AccountStatus.ACTIVATED
         if self.credentials_issued_at is None:
             return self.AccountStatus.PENDING_PROCESSING

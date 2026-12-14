@@ -117,7 +117,7 @@ class OrderRecipientSerializer(serializers.ModelSerializer):
         onboarding = self._onboarding(obj)
         if onboarding is None:
             user = obj.user
-            if user is not None and not user.must_change_password:
+            if user is not None and not user.recipient_activation_pending:
                 return CustomerOnboarding.AccountStatus.ACTIVATED
             return CustomerOnboarding.AccountStatus.PENDING_PROCESSING
         return onboarding.account_status
@@ -136,7 +136,7 @@ class OrderRecipientSerializer(serializers.ModelSerializer):
 
         if obj.user_id is None:
             return obj.invitation_status
-        if not obj.user.must_change_password:
+        if not obj.user.recipient_activation_pending:
             return OrderRecipient.InvitationStatus.ACCEPTED
         onboarding = self._onboarding(obj)
         if onboarding is None or onboarding.credentials_issued_at is None:
@@ -149,13 +149,13 @@ class OrderRecipientSerializer(serializers.ModelSerializer):
 
     def get_invitation_sent_at(self, obj):
         onboarding = self._onboarding(obj)
-        if obj.user_id is not None and obj.user.must_change_password and onboarding is not None:
+        if obj.user_id is not None and obj.user.recipient_activation_pending and onboarding is not None:
             return onboarding.email_sent_at
         return obj.invitation_sent_at if obj.invitation_status == "SENT" else None
 
     def _email_delivery(self, obj):
         item = self._onboarding(obj)
-        if obj.user_id is not None and obj.user.must_change_password and item is not None:
+        if obj.user_id is not None and obj.user.recipient_activation_pending and item is not None:
             return email_delivery_details(item.email_status, queued=item.credentials_issued_at is not None,
                                           error=item.email_last_error)
         return email_delivery_details(obj.invitation_status, queued=obj.invitation_sent_at is not None)
@@ -302,7 +302,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
         except CustomerOnboarding.DoesNotExist:
             item = None
         if item is None:
-            status = CustomerOnboarding.AccountStatus.ACTIVATED if not user.must_change_password else CustomerOnboarding.AccountStatus.PENDING_PROCESSING
+            status = CustomerOnboarding.AccountStatus.ACTIVATED if not user.recipient_activation_pending else CustomerOnboarding.AccountStatus.PENDING_PROCESSING
             return {"status": status, "status_display": status.label, "onboarding_id": None, "created_from_order": False,
                     **email_delivery_details(None)}
         status = item.account_status

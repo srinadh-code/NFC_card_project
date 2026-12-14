@@ -822,6 +822,8 @@ def fulfill_checkout(razorpay_order_id, razorpay_payment_id, *, via):
     lock and the status check make retries/duplicates a no-op that returns
     the existing order. Returns (session, account_created)."""
     with transaction.atomic():
+        from orders.models import lock_sqlite_order_writes
+        lock_sqlite_order_writes()
         session = CheckoutSession.objects.select_for_update().filter(razorpay_order_id=razorpay_order_id).first()
         if session is None:
             raise CheckoutError("Unknown payment.", status=404)
@@ -842,6 +844,8 @@ def confirm_dummy_payment(checkout_id, *, amount_paise=None):
     except ValueError:
         raise CheckoutError("This checkout wasn't found. Please start again.", status=404)
     with transaction.atomic():
+        from orders.models import lock_sqlite_order_writes
+        lock_sqlite_order_writes()
         session = (
             CheckoutSession.objects.select_for_update()
             .filter(public_id=checkout_uuid, provider=CheckoutSession.Provider.DUMMY)

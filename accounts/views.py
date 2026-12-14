@@ -379,14 +379,17 @@ class AccountActivationCompleteView(APIView):
                 return error(message, errors={"code": code}, status=400)
             user.set_password(data["new_password"])
             user.must_change_password = False
+            if purpose == "recipient":
+                user.recipient_setup_required = False
             user.temporary_password_expires_at = None
             user.email_verified = True
-            user.save(update_fields=["password", "must_change_password", "temporary_password_expires_at", "email_verified"])
+            user.save(update_fields=["password", "must_change_password", "recipient_setup_required", "temporary_password_expires_at", "email_verified"])
             otp.is_used = True
             otp.save(update_fields=["is_used"])
-            # Any older account-setup credentials are now redundant, including
-            # another setup purpose that predates a purchaser becoming a recipient.
-            EmailOTP._supersede(user, EmailOTP.Purpose.ACTIVATE)
+            # Completing purchaser login must not consume the independent
+            # recipient credential while recipient setup is still required.
+            if purpose == "recipient" or not user.recipient_setup_required:
+                EmailOTP._supersede(user, EmailOTP.Purpose.ACTIVATE)
             EmailOTP._supersede(user, EmailOTP.Purpose.PURCHASER)
             CustomerOnboarding.objects.filter(user=user).update(password_set_at=timezone.now())
         _blacklist_all_tokens_for_user(user)

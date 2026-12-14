@@ -29,6 +29,7 @@ import time
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -127,6 +128,14 @@ def ensure_recipient_accounts(order):
         user = recipient.user
         if user is None:
             user, _ = provision_customer(email=recipient.email, full_name=recipient.name, phone=recipient.phone or "")
+        # Evaluate before linking the new allocation; its presence is not
+        # proof that this purchaser completed recipient activation.
+        from .roles import is_recipient
+        user = User.objects.select_for_update(no_key=True).get(pk=user.pk)
+        if user.orders.exists() and not is_recipient(user):
+            user.recipient_setup_required = True
+            user.save(update_fields=["recipient_setup_required"])
+            CustomerOnboarding.objects.get_or_create(user=user)
         profile = Profile.ensure_for_user(user)
         recipient.user = user
         recipient.profile = profile
@@ -265,7 +274,7 @@ def deliver_activation_email(onboarding_id, raw_token, *, issued_at=None):
         # record acceptance/failure for the replacement credential.
         current_rows = current_rows.filter(user__otps__pk=credential_id, user__otps__is_used=False)
     user = onboarding.user
-    if not user.is_active or not user.must_change_password or not eligible_activation_recipients().filter(user=user).exists():
+    if not user.is_active or (not user.must_change_password and not user.recipient_setup_required) or not eligible_activation_recipients().filter(user=user).exists():
         return False
 
     def current_link_eligible():
@@ -308,7 +317,7 @@ def deliver_activation_email(onboarding_id, raw_token, *, issued_at=None):
     for attempt, delay in enumerate(delays, start=1):
         if delay and not getattr(settings, "ONBOARDING_EMAIL_SYNC", False):
             time.sleep(delay)
-        if not current_rows.filter(user__must_change_password=True, user__is_active=True).exists():
+        if not current_rows.filter(Q(user__must_change_password=True) | Q(user__recipient_setup_required=True), user__is_active=True).exists():
             return False
         if not current_link_eligible():
             return False
@@ -431,7 +440,7 @@ def _start_activation_for_user(user, *, order, sync=False):
         user = User.objects.select_for_update(no_key=True).get(pk=user.pk)
         if not user.is_active or user.role != User.Role.CUSTOMER:
             return "no_onboarding"
-        if not user.must_change_password:
+        if not user.must_change_password and not user.recipient_setup_required:
             return "active"
         onboarding, _ = CustomerOnboarding.objects.select_for_update().get_or_create(user=user)
         if onboarding.credentials_issued_at is not None:
@@ -482,8 +491,7 @@ def _render_card_ready(user, order):
 
 
 def deliver_card_ready_email(recipient_id):
-    """Tells an already-activated account (e.g. a purchaser who has set their
-    password and now bought a card for themselves) that a card is allocated
+    """Tells an already-activated recipient account that a card is allocated
     to it and its Customer Dashboard is available. Contains no password or
     token — the existing password is never reset. Retries like the
     activation email; the outcome is recorded on the OrderRecipient row.
@@ -491,7 +499,7 @@ def deliver_card_ready_email(recipient_id):
     from orders.models import OrderRecipient
 
     allocation = OrderRecipient.objects.select_related("user", "order").filter(pk=recipient_id).first()
-    if allocation is None or allocation.user is None or allocation.user.must_change_password:
+    if allocation is None or allocation.user is None or allocation.user.recipient_activation_pending:
         return False
     if allocation.invitation_status == OrderRecipient.InvitationStatus.SENT:
         return True
@@ -585,9 +593,8 @@ def start_activation_for_order(order, *, sync=False):
         try:
             status = _start_activation_for_user(user, order=order, sync=sync)
             if status == "active":
-                # Already has a password (e.g. a purchaser who set one up and
-                # now bought a card for themselves): no activation is needed,
-                # but they must still learn their Customer Dashboard is ready.
+                # Existing activated recipients retain their login and receive
+                # a notice; initial recipient setup uses the activation branch.
                 _notify_card_ready(user, order=order, sync=sync)
             statuses.append(status)
         except Exception as exc:
@@ -608,7 +615,7 @@ def reissue_and_send(user, *, sync=False):
     recipients whose activation has not started yet."""
     with transaction.atomic():
         user = User.objects.select_for_update().get(pk=user.pk)
-        if not user.must_change_password or not eligible_activation_recipients().filter(user=user).exists():
+        if (not user.must_change_password and not user.recipient_setup_required) or not eligible_activation_recipients().filter(user=user).exists():
             return False
         onboarding = CustomerOnboarding.objects.select_for_update().filter(user=user).first()
         if onboarding is None or onboarding.credentials_issued_at is None:

@@ -88,7 +88,7 @@ class GoogleReviewOnboardingTests(APITestCase):
             self.assertNotIn(PASSWORD, message.body)
         self.assertEqual(NfcCard.objects.count(), 0)
 
-    def test_self_purchase_sends_immediate_purchaser_setup_then_processing_supersedes_pending_link(self):
+    def test_self_purchase_keeps_purchaser_setup_separate_from_processing_activation(self):
         _, paid, order = self.buy(["review-buyer@example.com"])
         self.assertEqual(paid.data["data"]["purchaser_setup"], "required")
         self.assertEqual([message.to for message in self._setup_messages()], [["review-buyer@example.com"]])
@@ -97,7 +97,7 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual(self._recipient_messages(), [])
         self.assertEqual(order.recipients.get().user_id, order.customer_id)
         self.status(order)
-        self.assertNotEqual(self._check(purchaser_token).status_code, 200)
+        self.assertEqual(self._check(purchaser_token).status_code, 200)
         messages = self._recipient_messages()
         self.assertEqual([message.to for message in messages], [["review-buyer@example.com"]])
         token = self._token(messages[0])
@@ -126,7 +126,7 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual(len(self._recipient_messages()), 3)
         self.assertEqual(EmailOTP.objects.filter(purpose=EmailOTP.Purpose.ACTIVATE).count(), token_count)
         self.assertEqual(len(self._setup_messages()), 1)
-        self.assertTrue(EmailOTP.objects.get(user=order.customer, purpose=EmailOTP.Purpose.PURCHASER).is_used)
+        self.assertFalse(EmailOTP.objects.get(user=order.customer, purpose=EmailOTP.Purpose.PURCHASER).is_used)
 
     def test_self_purchaser_completes_setup_before_processing_and_keeps_password_with_review_access(self):
         _, _, order = self.buy(["review-buyer@example.com"])
@@ -141,13 +141,13 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual([row["id"] for row in orders.data["data"]], [order.pk])
 
         self.status(order)
-        self.assertEqual(self._recipient_messages(), [])
-        notices = self.ready_messages(user.email)
-        self.assertEqual(len(notices), 1)
-        self.assertIn("Google Review workspace", notices[0].body)
-        self.assertNotIn("token=", notices[0].body)
+        self.assertEqual(len(self._recipient_messages()), 1)
+        self.assertEqual(self.ready_messages(user.email), [])
         user.refresh_from_db()
         self.assertEqual(user.password, password_hash)
+        blocked = self.client.get(reverse("customer-google-review"), **headers)
+        self.assertFalse(blocked.data["data"]["eligible"])
+        self.assertEqual(self._complete(self._token(self._recipient_messages()[0]), purpose="recipient").status_code, 200)
         workspace = self.client.get(reverse("customer-google-review"), **headers)
         self.assertTrue(workspace.data["data"]["eligible"])
         self.assertFalse(workspace.data["data"]["digital_access"])
@@ -158,7 +158,7 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual(saved.status_code, 200, saved.content)
         self.assertTrue(saved.data["data"]["configured"])
         self.status(order)
-        self.assertEqual(len(self.ready_messages(user.email)), 1)
+        self.assertEqual(len(self._recipient_messages()), 1)
 
     def test_mixed_product_order_sends_setup_to_buyer_and_correct_activation_to_each_actual_recipient(self):
         buyer, digital, review = "mixed-buyer@example.com", "digital-recipient@example.com", "review-recipient@example.com"
@@ -178,9 +178,9 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual(self._recipient_messages(), [])
         self.assertEqual(self._complete(self._token()).status_code, 200)
         self.status(order)
-        self.assertEqual(len(self.ready_messages(buyer)), 1)
+        self.assertEqual(self.ready_messages(buyer), [])
         messages = {message.to[0]: message for message in self._recipient_messages()}
-        self.assertEqual(set(messages), {digital, review})
+        self.assertEqual(set(messages), {buyer, digital, review})
         self.assertIn("digital business profile", messages[digital].body)
         self.assertNotIn("Google Review workspace", messages[digital].body)
         self.assertIn("Google Review workspace", messages[review].body)
@@ -191,16 +191,16 @@ class GoogleReviewOnboardingTests(APITestCase):
             self.assertEqual(login.status_code, 200, login.content)
             headers = {"HTTP_AUTHORIZATION": f"Bearer {login.data['data']['access']}"}
             workspace = self.client.get(reverse("customer-google-review"), **headers).data["data"]
-            self.assertEqual((workspace["eligible"], workspace["digital_access"]), (email == review, email == digital))
-            self.assertEqual(self.client.get(reverse("my-orders"), **headers).data["data"], [])
-            self.assertEqual(self.client.get(reverse("my-order-detail", args=[order.pk]), **headers).status_code, 404)
+            self.assertEqual((workspace["eligible"], workspace["digital_access"]), (email == review, email in (buyer, digital)))
+            self.assertEqual([row["id"] for row in self.client.get(reverse("my-orders"), **headers).data["data"]], [order.pk] if email == buyer else [])
+            self.assertEqual(self.client.get(reverse("my-order-detail", args=[order.pk]), **headers).status_code, 200 if email == buyer else 404)
         self.status(order)
         with self.captureOnCommitCallbacks(execute=True):
             retried = self._verify(checkout, payment_id=f"pay_{self._order_seq}")
         self.assertEqual(retried.status_code, 200, retried.content)
         self.assertEqual(len(self._setup_messages()), 1)
-        self.assertEqual(len(self._recipient_messages()), 2)
-        self.assertEqual(len(self.ready_messages(buyer)), 1)
+        self.assertEqual(len(self._recipient_messages()), 3)
+        self.assertEqual(self.ready_messages(buyer), [])
         self.assertEqual(self.ready_messages(digital), [])
         self.assertEqual(self.ready_messages(review), [])
 
@@ -221,12 +221,12 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual(order.recipients.count(), 2)
         self.assertEqual(set(order.recipients.values_list("user_id", flat=True)), {order.customer_id})
         self.status(order)
-        self.assertEqual(self._recipient_messages(), [])
-        notices = self.ready_messages(buyer)
+        notices = self._recipient_messages()
         self.assertEqual(len(notices), 1)
         self.assertIn("Google Review", notices[0].body)
         self.assertIn("digital", notices[0].body)
-        self.assertNotIn("token=", notices[0].body)
+        self.assertIn("token=", notices[0].body)
+        self.assertEqual(self._complete(self._token(notices[0]), purpose="recipient").status_code, 200)
         self.assertEqual(User.objects.filter(email__iexact=buyer).count(), 1)
         login = self.client.post(reverse("auth-login"), {"email": buyer, "password": PASSWORD}, format="json")
         self.assertEqual(login.status_code, 200, login.content)
@@ -238,7 +238,8 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertEqual(self.client.get(reverse("profile-me"), **headers).status_code, 200)
         self.assertEqual([row["id"] for row in self.client.get(reverse("my-orders"), **headers).data["data"]], [order.pk])
         self.status(order)
-        self.assertEqual(len(self.ready_messages(buyer)), 1)
+        self.assertEqual(self.ready_messages(buyer), [])
+        self.assertEqual(len(self._recipient_messages()), 1)
         self.assertEqual(set(order.recipients.values_list("invitation_status", flat=True)), {"SENT"})
 
     def test_existing_recipient_keeps_password_and_gets_only_a_login_notice(self):
@@ -332,13 +333,13 @@ class GoogleReviewOnboardingTests(APITestCase):
         self.assertNotEqual(fresh_token, token)
         self.assertEqual(self._complete(fresh_token, purpose="recipient").status_code, 200)
 
-    def test_pending_purchaser_link_stays_usable_until_processing_issues_recipient_activation(self):
+    def test_pending_purchaser_link_stays_usable_after_processing_issues_recipient_activation(self):
         self.buy(["review-one@example.com"])
         purchaser_token = self._token(self._setup_messages()[0])
         _, _, self_order = self.buy(["review-buyer@example.com"])
         self.assertEqual(self._check(purchaser_token).status_code, 200)
         self.status(self_order)
-        self.assertNotEqual(self._complete(purchaser_token).status_code, 200)
+        self.assertEqual(self._complete(purchaser_token).status_code, 200)
         messages = [message for message in self._recipient_messages() if message.to == ["review-buyer@example.com"]]
         self.assertEqual(len(messages), 1)
         self.assertEqual(len(self._setup_messages()), 1)

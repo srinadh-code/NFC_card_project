@@ -24,6 +24,7 @@ class AdminSalesReportView(APIView):
         rows = [
             {
                 "order_id": o.id,
+                "order_number": o.order_number,
                 "customer": o.customer.full_name,
                 "amount": o.amount,
                 "shipping": o.shipping,
@@ -98,6 +99,7 @@ class AdminOrderReportView(APIView):
         rows = [
             {
                 "order_id": o.id,
+                "order_number": o.order_number,
                 "customer": o.customer.full_name,
                 "items": o.items.count(),
                 "total": o.total,

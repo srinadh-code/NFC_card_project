@@ -216,6 +216,8 @@ class CustomerOrderListCreateView(APIView):
 
         try:
             with transaction.atomic():
+                from orders.models import lock_sqlite_order_writes
+                lock_sqlite_order_writes()
                 # Locks this customer's own row for the rest of the
                 # transaction, so two near-simultaneous checkout attempts
                 # from the same customer (two tabs, a double-click that
@@ -228,6 +230,12 @@ class CustomerOrderListCreateView(APIView):
                 # already serializes this; select_for_update makes the same
                 # guarantee explicit and forward-compatible with Postgres.)
                 User.objects.select_for_update().get(pk=request.user.pk)
+                # Recheck after serialization: a competing request may have
+                # committed while this request waited for the checkout lock.
+                if idempotency_key is not None:
+                    existing = Order.objects.filter(customer=request.user, idempotency_key=idempotency_key).first()
+                    if existing is not None:
+                        return success(OrderSerializer(existing).data, message="Order placed.", status=200)
                 recipient_details = validate_recipients(
                     data.get("recipients"),
                     sum(item.qty for item in cart_items),
@@ -411,6 +419,13 @@ class PublicOrderTrackingView(APIView):
         )
         if order is None:
             return error("Order not found.", status=404)
+        # Predictable identifiers must never grant access to order information.
+        owner = request.user.is_authenticated and (
+            request.user.pk == order.customer_id or request.user.is_staff
+        )
+        token = request.query_params.get("token", "")
+        if not owner and token != str(order.tracking_token):
+            return error("Order not found.", status=404)
         return success(PublicOrderTrackingSerializer(order).data)
 
 
@@ -444,7 +459,10 @@ class OrderTrackingByTokenView(APIView):
             return error(ORDER_NOT_FOUND_MESSAGE, status=404)
 
         try:
-            order = Order.objects.filter(pk=int(digits), tracking_token=token).first()
+            if raw.upper().startswith(("VRG-", "NXTRK")):
+                order = Order.objects.filter(order_number__iexact=raw, tracking_token=token).first()
+            else:
+                order = Order.objects.filter(pk=int(digits), tracking_token=token).first()
         except (ValueError, ValidationError):
             # Malformed UUID in `token` — same "not found" response as any
             # other invalid credential, so this never distinguishes "bad

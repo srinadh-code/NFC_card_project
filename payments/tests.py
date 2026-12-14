@@ -149,6 +149,10 @@ class RazorpayOnboardingTests(APITestCase):
     # --- Scenario C: existing customer --------------------------------
     def test_scenario_c_existing_customer(self):
         existing = make_user(email="regular@example.com", password="Exist@123")
+        from profiles.models import Profile
+        prior_profile = Profile.ensure_for_user(existing)
+        prior_profile.company = "Existing recipient business"
+        prior_profile.save(update_fields=["company"])
         old_hash = existing.password
         checkout = self._checkout(_guest_payload(email="Regular@Example.com"))
         response = self._verify(checkout)
