@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Navigate, Link, useNavigate, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
-import { ArrowLeft, ShieldCheck, Zap } from "lucide-react"
+import { ArrowLeft, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -68,8 +68,7 @@ export default function AdminLogin() {
           </div>
           <div className="space-y-1">
             <h1 className="flex items-center justify-center gap-1.5 text-xl font-bold tracking-tight">
-              <BrandMark className="size-4 rounded-sm" fallback={<Zap className="size-4" fill="currentColor" />} />
-              <span>VR&apos;s GATEWAY</span>
+              <BrandMark />
             </h1>
             <p className="text-sm text-muted-foreground">Admin Portal sign-in</p>
           </div>

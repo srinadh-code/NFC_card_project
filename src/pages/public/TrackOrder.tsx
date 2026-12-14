@@ -259,6 +259,7 @@ type SearchState = "idle" | "loading" | "found" | "not-found" | "error"
 
 function ManualTrackOrder() {
   const { settings } = usePublicSettings()
+  const [trackingToken, setTrackingToken] = useState("")
   const [orderIdInput, setOrderIdInput] = useState("")
   const [state, setState] = useState<SearchState>("idle")
   const [result, setResult] = useState<Order | null>(null)
@@ -267,13 +268,13 @@ function ManualTrackOrder() {
 
   async function runLookup(rawOrderId: string): Promise<void> {
     const orderId = rawOrderId.trim()
-    if (!/^[A-Za-z0-9]+$/.test(orderId)) {
+    if (!/^[A-Za-z0-9-]+$/.test(orderId)) {
       setState("not-found")
       setErrorMessage("Please enter a valid Order ID.")
       return
     }
     try {
-      const apiOrder = await publicOrderTrackingApi.track(orderId)
+      const apiOrder = await publicOrderTrackingApi.track(orderId, trackingToken)
       setResult(toFrontendPublicOrder(apiOrder))
       setState("found")
     } catch (err) {
@@ -351,12 +352,17 @@ function ManualTrackOrder() {
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="order-id"
-                  placeholder="e.g. NXTRK250344"
+                  placeholder="e.g. VRG-2026-000001"
                   className="pl-9"
                   value={orderIdInput}
                   onChange={(e) => setOrderIdInput(e.target.value)}
                 />
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="tracking-token">Secure tracking token</Label>
+              <Input id="tracking-token" value={trackingToken} onChange={(e) => setTrackingToken(e.target.value)} placeholder="Token from your confirmation tracking link" required />
+              <p className="text-xs text-muted-foreground">You can also open the secure tracking link in your confirmation email.</p>
             </div>
             <Button type="submit" size="lg" disabled={state === "loading"}>
               {state === "loading" ? <Loader2 className="size-4 animate-spin" /> : null}

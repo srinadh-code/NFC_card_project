@@ -229,7 +229,7 @@ function FeatureCardsSection() {
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <Label>Gradient (optional CSS gradient — used when no image is uploaded)</Label>
             <Input
-              placeholder="linear-gradient(135deg,#4F46E5,#7C3AED)"
+              placeholder="linear-gradient(135deg,#0C5E9E,#0082C6)"
               value={values.gradient ?? ""}
               onChange={(e) => setField("gradient", e.target.value)}
             />

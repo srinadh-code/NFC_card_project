@@ -139,7 +139,7 @@ export default function AdminTransactions() {
                   {transactions.map((t) => (
                     <TableRow key={t.id}>
                       <TableCell className="font-medium">{t.id}</TableCell>
-                      <TableCell className="text-muted-foreground">{t.orderId}</TableCell>
+                      <TableCell className="text-muted-foreground">{t.orderNumber ?? t.orderId}</TableCell>
                       <TableCell>{t.customerName}</TableCell>
                       <TableCell>{formatCurrency(t.amount)}</TableCell>
                       <TableCell>{t.method}</TableCell>

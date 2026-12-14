@@ -1,28 +1,29 @@
 ﻿import { Globe, Lock, Nfc } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { BrandMark } from "@/components/layout/BrandMark"
 
 export type NfcCardTone = "front" | "back" | "gold" | "custom"
 
 const TONE_TRIM: Record<NfcCardTone, string> = {
-  front: "bg-gradient-brand shadow-[0_25px_60px_rgba(var(--public-shadow-rgb,124,58,237),0.45)]",
-  back: "bg-gradient-to-br from-[var(--public-navy,#2563EB)]/70 to-[var(--public-accent,#7C3AED)]/70",
+  front: "bg-gradient-brand shadow-[0_25px_60px_rgba(var(--public-shadow-rgb,45,112,179),0.45)]",
+  back: "bg-gradient-to-br from-[var(--public-navy,#0C5E9E)]/70 to-[var(--public-accent,#0082C6)]/70",
   gold: "bg-gradient-to-br from-[#F59E0B] via-[#FBBF24] to-[#F59E0B] shadow-[0_25px_60px_rgba(245,158,11,0.4)]",
   // Shifting multi-hue trim signals "customizable" (color/logo/design all
   // configurable), distinct from the fixed brand-gradient/gold finishes.
-  custom: "bg-gradient-to-br from-[var(--public-navy,#2563EB)] via-[var(--public-navy-mid,#7C3AED)] to-[var(--public-accent,#EC4899)] shadow-[0_25px_60px_rgba(var(--public-shadow-rgb,236,72,153),0.4)]",
+  custom: "bg-gradient-to-br from-[var(--public-navy,#0C5E9E)] via-[var(--public-navy-mid,#087CC1)] to-[var(--public-accent,#0082C6)] shadow-[0_25px_60px_rgba(var(--public-shadow-rgb,0,130,198),0.4)]",
 }
 
 const TONE_BADGE: Record<NfcCardTone, string> = {
   front: "bg-gradient-brand shadow-glow-primary",
   back: "bg-gradient-brand shadow-glow-primary",
   gold: "bg-gradient-to-br from-[#F59E0B] to-[#FBBF24] shadow-[0_4px_14px_rgba(245,158,11,0.4)]",
-  custom: "bg-gradient-to-br from-[var(--public-navy,#2563EB)] via-[var(--public-navy-mid,#7C3AED)] to-[var(--public-accent,#EC4899)] shadow-[0_4px_14px_rgba(var(--public-shadow-rgb,124,58,237),0.4)]",
+  custom: "bg-gradient-to-br from-[var(--public-navy,#0C5E9E)] via-[var(--public-navy-mid,#087CC1)] to-[var(--public-accent,#0082C6)] shadow-[0_4px_14px_rgba(var(--public-shadow-rgb,0,130,198),0.4)]",
 }
 
 export function NfcCardFace({ tone }: { tone: NfcCardTone }) {
   return (
     <div className={cn("relative h-full w-full overflow-hidden rounded-[22px] p-[1.5px]", TONE_TRIM[tone])}>
-      <div className="relative h-full w-full overflow-hidden rounded-[20.5px] bg-gradient-to-br from-[var(--public-navy,#0B0F1A)] via-[var(--public-navy-mid,#12142B)] to-[var(--public-navy,#1A1030)] p-5 text-white">
+      <div className="relative h-full w-full overflow-hidden rounded-[20.5px] bg-gradient-to-br from-[var(--public-navy,#010101)] via-[var(--public-navy-mid,#0C5E9E)] to-[var(--public-navy,#087CC1)] p-5 text-white">
         {/* brushed-metal texture */}
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.05]"
@@ -32,6 +33,7 @@ export function NfcCardFace({ tone }: { tone: NfcCardTone }) {
         <div className="pointer-events-none absolute -inset-x-1/2 -top-1/2 h-[200%] w-[80%] rotate-12 bg-gradient-to-r from-transparent via-white/10 to-transparent" />
 
         <div className="relative flex items-start justify-end">
+          <BrandMark variant="compact" className="absolute left-0 top-0 w-20" />
           <div className="flex items-center gap-1 text-white/70">
             <span className="text-[10px] font-semibold tracking-wider">NFC</span>
             <Nfc className="size-4 -rotate-90" />

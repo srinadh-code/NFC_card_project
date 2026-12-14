@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/layout/BrandMark"
 import { useEffect, useRef } from "react"
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
@@ -25,7 +26,7 @@ function socialPlatformFor(rawHref: string, profile: Profile): SocialPlatform | 
 
 function EmptyShell({ title, description }: { title: string; description: string }) {
   return (
-    <div className="light-surface flex min-h-screen items-center justify-center bg-gradient-to-br from-[#EEF2FF] via-white to-[#FDF2F8] p-6">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-background via-background to-secondary p-6">
       <div className="max-w-sm space-y-4 text-center">
         <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
           {title === "This profile is private" ? (
@@ -98,7 +99,7 @@ export default function PublicProfile() {
 
   if (isLoading) {
     return (
-      <div className="light-surface flex min-h-screen items-center justify-center bg-gradient-to-br from-[#EEF2FF] via-white to-[#FDF2F8] p-6">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-background via-background to-secondary p-6">
         <Skeleton className="h-[560px] w-[300px] rounded-[36px]" />
       </div>
     )
@@ -131,7 +132,7 @@ export default function PublicProfile() {
   }
 
   return (
-    <div className="light-surface min-h-screen bg-gradient-to-br from-[#EEF2FF] via-white to-[#FDF2F8] px-4 py-10">
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary px-4 py-10">
       <div className="mx-auto max-w-md" onClick={handleCardClick} onAuxClick={handleCardClick}>
         <div className="flex justify-center pb-6">
           <Link to="/" className="flex items-center gap-2">
@@ -152,7 +153,8 @@ export default function PublicProfile() {
         <p className="pt-6 text-center text-xs text-muted-foreground">
           Powered by{" "}
           <Link to="/" className="font-medium text-primary hover:underline">
-            VR's GATEWAY
+            VR's Gateway.
+            <BrandMark variant="compact" className="mx-auto mt-2 w-28" />
           </Link>
         </p>
       </div>

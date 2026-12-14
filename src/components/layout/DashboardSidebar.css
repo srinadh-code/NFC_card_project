@@ -1,0 +1,63 @@
+/* Shared presentation only: each dashboard retains its own navigation and roles. */
+.dashboard-sidebar {
+  background: var(--gradient-sidebar);
+  color: var(--sidebar-foreground);
+  border-right: 1px solid var(--sidebar-border);
+}
+
+.dashboard-sidebar-branding {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 136px;
+  flex-shrink: 0;
+  padding: 0;
+  border-bottom: 1px solid rgba(222, 237, 252, 0.16);
+}
+
+.dashboard-sidebar-branding-curve {
+  position: absolute;
+  inset: 0 0 auto;
+  display: block;
+  width: 100%;
+  height: 120px;
+  pointer-events: none;
+}
+
+.dashboard-sidebar-logo {
+  position: relative;
+  display: flex;
+  width: 87%;
+  max-width: 224px;
+  height: 88px;
+  align-items: center;
+  justify-content: center;
+  margin: 8px auto 0;
+}
+
+.dashboard-sidebar-logo img {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+}
+
+.dashboard-sidebar nav a[aria-current="page"] {
+  border-radius: 999px;
+  background: var(--sidebar-accent);
+  color: #FFFFFF;
+  box-shadow: inset 3px 0 var(--palette-orange), 0 4px 12px rgba(16, 38, 74, 0.15);
+}
+
+.dashboard-sidebar :is(a, button):focus-visible {
+  outline: 2px solid #62A8D6;
+  outline-offset: 2px;
+}
+
+/* Keep the existing mobile close control readable over the curved light header. */
+[data-slot="sheet-content"]:has(> .dashboard-sidebar) > button {
+  color: var(--palette-navy);
+  background-color: #EAF5FC;
+}

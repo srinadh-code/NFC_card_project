@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { CheckCircle2, Loader2, ShieldCheck, XCircle } from "lucide-react"
+import { CheckCircle2, Loader2, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -24,14 +24,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4 py-10">
       <div className="w-full max-w-md">
         <div className="mb-6 flex justify-center">
-          <BrandMark
-            className="size-11 rounded-xl"
-            fallback={
-              <span className="flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                <ShieldCheck className="size-6" />
-              </span>
-            }
-          />
+          <BrandMark />
         </div>
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{children}</div>
       </div>

@@ -1,3 +1,4 @@
+import "./DashboardSidebar.css"
 import { NavLink, useNavigate } from "react-router-dom"
 import {
   LayoutDashboard,
@@ -7,11 +8,10 @@ import {
   Package,
   Settings,
   UserCircle,
-  Zap,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useCustomerAuthStore, useIsRecipient } from "@/store/auth-store"
-import { BrandMark } from "@/components/layout/BrandMark"
+import { SidebarBranding } from "@/components/layout/SidebarBranding"
 
 const NAV_ITEMS = [
   { to: "/purchaser", label: "Overview", icon: LayoutDashboard, end: true },
@@ -32,18 +32,8 @@ export function PurchaserSidebar({ onNavigate }: PurchaserSidebarProps) {
   const isRecipient = useIsRecipient()
 
   return (
-    <div className="flex h-full flex-col bg-[#0F172A] text-white">
-      <div className="flex items-center gap-2 px-6 py-5">
-        <BrandMark
-          className="size-9 rounded-xl shadow-glow-primary"
-          fallback={
-            <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-brand text-white shadow-glow-primary">
-              <Zap className="size-5" fill="currentColor" />
-            </div>
-          }
-        />
-        <span className="text-lg font-bold tracking-tight text-white">VR's GATEWAY</span>
-      </div>
+    <div className="dashboard-sidebar flex h-full flex-col text-sidebar-foreground">
+      <SidebarBranding />
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label="Purchaser Dashboard">
         {NAV_ITEMS.map((item) => (
@@ -57,7 +47,7 @@ export function PurchaserSidebar({ onNavigate }: PurchaserSidebarProps) {
                 "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-gradient-brand text-white shadow-glow-primary"
-                  : "text-slate-300 hover:bg-[#1E293B] hover:text-white",
+                  : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-white",
               )
             }
           >
@@ -68,13 +58,12 @@ export function PurchaserSidebar({ onNavigate }: PurchaserSidebarProps) {
       </nav>
 
       <div className="space-y-1 border-t border-white/10 p-3">
-
         {/* Same login, second dashboard — only for accounts that also hold a card. */}
         {isRecipient && (
           <NavLink
             to="/dashboard"
             onClick={onNavigate}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-amber-300 transition-colors hover:bg-[#1E293B] hover:text-amber-200"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-white"
           >
             <UserCircle className="size-4.5" />
             Switch to Customer Dashboard
@@ -86,7 +75,7 @@ export function PurchaserSidebar({ onNavigate }: PurchaserSidebarProps) {
             logout()
             navigate("/login")
           }}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-[#1E293B] hover:text-red-400"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-red-400"
         >
           <LogOut className="size-4.5" />
           Logout

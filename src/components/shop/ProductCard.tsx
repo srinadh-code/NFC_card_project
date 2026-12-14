@@ -12,7 +12,7 @@ interface ProductCardProps {
 }
 
 export default function ProductCard({ product, onSelect, selected }: ProductCardProps) {
-  const swatch = product.colors[0]?.hex ?? "#6D5EF0"
+  const swatch = product.colors[0]?.hex ?? "#0082C6"
   return (
     <div
       className={cn(

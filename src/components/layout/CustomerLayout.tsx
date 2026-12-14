@@ -15,7 +15,7 @@ export default function CustomerLayout() {
 
   return (
     <div className="flex min-h-screen bg-muted/30">
-      <aside className="hidden w-64 shrink-0 border-r border-[#0F172A] md:block">
+      <aside className="hidden w-64 shrink-0 border-r border-sidebar-border md:block">
         <div className="sticky top-0 h-screen">
           <CustomerSidebar />
         </div>

@@ -1,3 +1,4 @@
+import "./DashboardSidebar.css"
 ﻿import { NavLink, useNavigate } from "react-router-dom"
 import {
   Activity,
@@ -15,12 +16,11 @@ import {
   Star,
   ShoppingBag,
   UserCircle,
-  Zap,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useCustomerAuthStore, useIsPurchaser } from "@/store/auth-store"
 import { useGoogleReview } from "@/hooks/useGoogleReview"
-import { BrandMark } from "@/components/layout/BrandMark"
+import { SidebarBranding } from "@/components/layout/SidebarBranding"
 
 // recipientOnly: Customer Dashboard / digital-profile pages, hidden for a
 // purchaser-only account (the routes themselves are guarded in App.tsx).
@@ -53,21 +53,11 @@ export function CustomerSidebar({ onNavigate }: CustomerSidebarProps) {
   const navItems = NAV_ITEMS.filter((item) => access.data?.digital_access || !("recipientOnly" in item && item.recipientOnly))
 
   return (
-    <div className="flex h-full flex-col bg-[#0F172A] text-white">
-      <div className="flex items-center gap-2 px-6 py-5">
-        <BrandMark
-          className="size-9 rounded-xl shadow-glow-primary"
-          fallback={
-            <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-brand text-white shadow-glow-primary">
-              <Zap className="size-5" fill="currentColor" />
-            </div>
-          }
-        />
-        <span className="text-lg font-bold tracking-tight text-white">VR's GATEWAY</span>
-      </div>
+    <div className="dashboard-sidebar flex h-full flex-col text-sidebar-foreground">
+      <SidebarBranding />
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
-        {access.data?.eligible && <NavLink to="/google-review" onClick={onNavigate} className={({ isActive }) => cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium", isActive ? "bg-gradient-brand text-white" : "text-slate-300 hover:bg-[#1E293B]")}><Star className="size-4.5" />Google Review</NavLink>}
+        {access.data?.eligible && <NavLink to="/google-review" onClick={onNavigate} className={({ isActive }) => cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium", isActive ? "bg-gradient-brand text-white" : "text-sidebar-foreground hover:bg-sidebar-accent/50")}><Star className="size-4.5" />Google Review</NavLink>}
         {navItems.map((item) => (
           <NavLink
             key={item.to}
@@ -78,7 +68,7 @@ export function CustomerSidebar({ onNavigate }: CustomerSidebarProps) {
                 "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-gradient-brand text-white shadow-glow-primary"
-                  : "text-slate-300 hover:bg-[#1E293B] hover:text-white",
+                  : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-white",
               )
             }
           >
@@ -93,7 +83,7 @@ export function CustomerSidebar({ onNavigate }: CustomerSidebarProps) {
           <NavLink
             to="/purchaser"
             onClick={onNavigate}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-amber-300 transition-colors hover:bg-[#1E293B] hover:text-amber-200"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-white"
           >
             <ShoppingBag className="size-4.5" />
             Switch to Purchaser Dashboard
@@ -104,7 +94,7 @@ export function CustomerSidebar({ onNavigate }: CustomerSidebarProps) {
             logout()
             navigate("/login")
           }}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-[#1E293B] hover:text-red-400"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-red-400"
         >
           <LogOut className="size-4.5" />
           Logout

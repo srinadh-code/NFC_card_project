@@ -37,7 +37,7 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ]
 
-const PIE_COLORS = ["#22c55e", "#6366f1", "#f59e0b"]
+const PIE_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"]
 
 export default function AdminDashboard() {
   const navigate = useNavigate()
@@ -239,7 +239,7 @@ export default function AdminDashboard() {
             >
               <div className="flex flex-col gap-0.5">
                 <span className="text-sm font-medium">
-                  {order.customerName} placed order {order.id}
+                  {order.customerName} placed order {order.orderNumber ?? order.id}
                 </span>
                 <span className="text-xs text-muted-foreground">{formatDate(order.date)}</span>
               </div>

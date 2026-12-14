@@ -2,7 +2,8 @@ import { useState } from "react"
 import { Navigate, Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google"
-import { ArrowLeft, Fingerprint, Sparkles, Zap } from "lucide-react"
+import { ArrowLeft, BarChart3, CreditCard, Link2, Nfc, Radio, Star, UserRound } from "lucide-react"
+import "./Login.css"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import { Label } from "@/components/ui/label"
@@ -13,6 +14,7 @@ import { ResendVerificationButton } from "@/components/auth/ResendVerificationBu
 import { BrandMark } from "@/components/layout/BrandMark"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import { sanitizeRedirect } from "@/lib/utils"
+import { PublicThemeContext } from "@/lib/theme-scope"
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 
@@ -102,75 +104,58 @@ export default function Login() {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex overflow-y-auto bg-background">
-      {/* Left dark gradient panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-[#1a1233] via-[#2c1c5c] to-[#3b2a7a] p-12 text-white md:flex">
-        <div className="absolute -right-24 -top-24 size-72 rounded-full bg-white/10 blur-3xl" />
-        <div className="absolute -bottom-32 -left-16 size-80 rounded-full bg-fuchsia-500/10 blur-3xl" />
-
-        <div className="relative z-10 flex items-center gap-2">
-          <BrandMark
-            className="size-9 rounded-xl"
-            fallback={
-              <div className="flex size-9 items-center justify-center rounded-xl bg-white/15">
-                <Zap className="size-5" fill="currentColor" />
-              </div>
-            }
-          />
-          <span className="text-lg font-bold tracking-tight">VR's GATEWAY</span>
-        </div>
-
-        <div className="relative z-10 space-y-6">
-          <h1 className="text-4xl font-bold leading-tight">Welcome Back!</h1>
-          <p className="max-w-sm text-white/70">
-            Sign in to manage your digital business card, track engagement, and keep your profile
-            up to date — all in one place.
-          </p>
-
-          <div className="relative mt-10 h-48 w-72">
-            <div className="absolute left-6 top-8 h-32 w-56 rotate-[-8deg] rounded-2xl border border-white/20 bg-white/10 shadow-xl backdrop-blur-sm" />
-            <div className="absolute left-3 top-4 h-32 w-56 rotate-[4deg] rounded-2xl border border-white/20 bg-white/10 shadow-xl backdrop-blur-sm" />
-            <div className="absolute left-0 top-0 flex h-32 w-56 flex-col justify-between rounded-2xl border border-white/30 bg-white/15 p-4 shadow-2xl backdrop-blur-md">
-              <div className="flex items-center justify-between">
-                <Zap className="size-6" fill="currentColor" />
-                <Fingerprint className="size-5 text-white/70" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold">Srinadh R</p>
-                <p className="text-xs text-white/60">Software Developer</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex items-center gap-2 text-sm text-white/60">
-          <Sparkles className="size-4" />
-          Trusted by thousands of professionals
-        </div>
-      </div>
-
-      {/* Right form panel */}
-      <div className="flex w-full flex-1 items-center justify-center overflow-y-auto px-6 py-10 md:w-1/2">
-        <div className="w-full max-w-sm space-y-6">
-          <div className="space-y-1 md:hidden">
-            <div className="flex items-center gap-2">
-              <BrandMark
-                className="size-9 rounded-xl"
-                fallback={
-                  <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                    <Zap className="size-5" fill="currentColor" />
-                  </div>
-                }
-              />
-              <span className="text-lg font-bold tracking-tight">VR's GATEWAY</span>
-            </div>
+    <PublicThemeContext.Provider value={true}>
+    <div className="login-page public-theme bg-background">
+      {/* Decorative product branding; no customer data or scannable codes. */}
+      <section className="login-branding bg-gradient-brand-br text-white" aria-labelledby="login-branding-heading">
+        <div className="login-branding-glow login-branding-glow-top" aria-hidden="true" />
+        <div className="login-branding-glow login-branding-glow-bottom" aria-hidden="true" />
+        <div className="login-branding-content">
+          <div>
+            <p className="login-eyebrow"><span aria-hidden="true" />NEXT-GEN NFC TECHNOLOGY</p>
+            <h1 id="login-branding-heading" className="login-branding-heading">One Tap.<br />Endless Connections.</h1>
+            <p className="login-branding-description">Transform the way you connect, share and grow your business with smart NFC cards.</p>
           </div>
 
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold tracking-tight">Login to Your Account</h2>
-            <p className="text-sm text-muted-foreground">
-              Enter your credentials to access your dashboard.
-            </p>
+          <div className="login-products" role="img" aria-label="Decorative NFC Profile Card and NFC Google Review Card illustrations">
+            <div className="login-product-orbit" />
+            <div className="login-product-card login-profile-card">
+              <div className="login-card-topline"><div className="login-card-branding"><BrandMark fullWidth className="login-card-logo" /><span className="login-card-label">DIGITAL IDENTITY</span></div><Nfc aria-hidden="true" /></div>
+              <div className="login-card-profile"><span className="login-card-avatar"><UserRound aria-hidden="true" /></span><div className="login-card-placeholder"><span /><span /></div></div>
+              <div className="login-card-bottomline"><span>NFC Profile Card</span><Link2 aria-hidden="true" /></div>
+            </div>
+            <div className="login-product-card login-review-card">
+              <div className="login-card-topline"><div className="login-card-branding"><BrandMark fullWidth className="login-card-logo" /><span className="login-card-label">A TAP MAKES A DIFFERENCE</span></div><Nfc aria-hidden="true" /></div>
+              <div className="login-review-stars" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <Star key={index} />)}</div>
+              <p className="login-review-message">Great connections.<br />Lasting impressions.</p>
+              <div className="login-card-bottomline"><span>NFC Google Review Card</span><span className="login-card-tap"><Radio aria-hidden="true" /></span></div>
+            </div>
+            <span className="login-tap-label"><Radio aria-hidden="true" />Built for a single tap</span>
+          </div>
+
+          <div className="login-feature-grid">
+            {[
+              { icon: CreditCard, title: "Instant Profile Sharing", description: "Share your digital identity with a single tap." },
+              { icon: Star, title: "Google Review Cards", description: "Make customer feedback easier." },
+              { icon: BarChart3, title: "Smart Analytics", description: "Track your digital card engagement." },
+              { icon: Nfc, title: "Contactless Experience", description: "Connect seamlessly using NFC technology." },
+            ].map(({ icon: Icon, title, description }) => (
+              <div key={title} className="login-feature">
+                <span className="login-feature-icon"><Icon aria-hidden="true" /></span>
+                <div><h2>{title}</h2><p>{description}</p></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Existing authentication controls and handlers are preserved. */}
+      <section className="login-form-panel bg-background text-foreground" aria-labelledby="login-form-heading">
+        <div className="login-form-stack">
+          <div className="login-official-logo"><BrandMark fullWidth className="login-logo" /></div>
+          <div className="space-y-1 text-center">
+            <h2 id="login-form-heading" className="text-2xl font-bold tracking-tight">Login to Your Account</h2>
+            <p className="text-sm text-muted-foreground">Enter your credentials to access your dashboard.</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -232,7 +217,7 @@ export default function Login() {
               </button>
             </div>
 
-            <Button type="submit" className="w-full" size="lg" disabled={submitting}>
+            <Button type="submit" variant="gradient" className="w-full" size="lg" disabled={submitting}>
               {submitting ? "Signing in..." : "Login"}
             </Button>
           </form>
@@ -304,9 +289,10 @@ export default function Login() {
             </Link>
           </div>
         </div>
-      </div>
+      </section>
 
       <ForgotPasswordDialog open={forgotOpen} onOpenChange={setForgotOpen} />
     </div>
+    </PublicThemeContext.Provider>
   )
 }

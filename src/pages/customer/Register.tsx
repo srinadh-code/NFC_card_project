@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Navigate, Link, useNavigate, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google"
-import { Check, MailCheck, Sparkles, TriangleAlert, X, Zap } from "lucide-react"
+import { Check, MailCheck, Sparkles, TriangleAlert, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -152,20 +152,12 @@ export default function CustomerRegister() {
   return (
     <div className="fixed inset-0 z-40 flex overflow-y-auto bg-background">
       {/* Left dark gradient panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-[#1a1233] via-[#2c1c5c] to-[#3b2a7a] p-12 text-white md:flex">
+      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-brand-br p-12 text-white md:flex">
         <div className="absolute -right-24 -top-24 size-72 rounded-full bg-white/10 blur-3xl" />
-        <div className="absolute -bottom-32 -left-16 size-80 rounded-full bg-fuchsia-500/10 blur-3xl" />
+        <div className="absolute -bottom-32 -left-16 size-80 rounded-full bg-[var(--palette-soft-blue)]/10 blur-3xl" />
 
         <div className="relative z-10 flex items-center gap-2">
-          <BrandMark
-            className="size-9 rounded-xl"
-            fallback={
-              <div className="flex size-9 items-center justify-center rounded-xl bg-white/15">
-                <Zap className="size-5" fill="currentColor" />
-              </div>
-            }
-          />
-          <span className="text-lg font-bold tracking-tight">VR's GATEWAY</span>
+          <BrandMark />
         </div>
 
         <div className="relative z-10 space-y-6">
@@ -207,6 +199,7 @@ export default function CustomerRegister() {
       {/* Right form panel */}
       <div className="flex w-full flex-1 items-center justify-center overflow-y-auto px-6 py-10 md:w-1/2">
         <div className="w-full max-w-sm space-y-6">
+          <div className="md:hidden"><BrandMark /></div>
           {registered ? (
             <div className="space-y-5 text-center">
               <span

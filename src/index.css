@@ -53,10 +53,116 @@
   --font-sans: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
-:root,
-/* Always-light surfaces (the digital-card phone previews and the public
-   profile page) keep the light tokens even when the site is in dark mode —
-   they're drawn on white, so dark-theme (white) text would vanish. */
+:root {
+  /* Central brand palette. Public pages and app chrome share these tokens. */
+  --brand-primary: #0082C6;
+  --brand-deep-blue: #0C5E9E;
+  --brand-secondary: #087CC1;
+  --brand-orange: #F79633;
+  --brand-orange-deep: #F47935;
+  --brand-black: #010101;
+  --brand-background: #F5F9FC;
+  --brand-surface: #FFFFFF;
+  --brand-border: #DCE7F2;
+  --brand-light-blue: #EAF5FC;
+  --brand-text-secondary: #52677F;
+
+  --palette-navy: var(--brand-deep-blue);
+  --palette-navy-mid: var(--brand-secondary);
+  --palette-blue: var(--brand-primary);
+  --palette-soft-blue: var(--brand-secondary);
+  --palette-light-blue: var(--brand-light-blue);
+  --palette-off-white: #F8FAFC;
+  --palette-white: #FFFFFF;
+  --palette-orange: var(--brand-orange);
+  --palette-text-secondary: var(--brand-text-secondary);
+  --palette-border: var(--brand-border);
+  --palette-blue-rgb: 0, 130, 198;
+  --public-navy: var(--palette-navy);
+  --public-navy-mid: var(--palette-navy-mid);
+  --public-accent: var(--palette-blue);
+  --public-accent-text: var(--palette-blue);
+  --public-bright: var(--palette-soft-blue);
+  --public-soft: var(--palette-light-blue);
+  --public-dot: #B8D2EC;
+  --public-shadow-rgb: var(--palette-blue-rgb);
+  --brand-shadow-rgb: var(--palette-blue-rgb);
+  --brand-glow-rgb: var(--palette-blue-rgb);
+  --button-shadow-rgb: var(--palette-blue-rgb);
+  --gradient-foreground: #FFFFFF;
+  --gradient-action: linear-gradient(135deg, #0C5E9E, #087CC1, #0082C6);
+  --gradient-sidebar: linear-gradient(160deg, #0C5E9E 0%, #087CC1 70%, #0082C6 100%);
+  --public-text-gradient: linear-gradient(135deg, #0082C6, #087CC1);
+  --chart-1: #0082C6;
+  --chart-2: #0C5E9E;
+  --chart-3: #087CC1;
+  --chart-4: #52677F;
+  --chart-5: #62A8D6;
+  --chart-6: #A8CDE7;
+  /* 14px base radius (buttons); cards round up via --radius-2xl (24px) */
+  --radius: 0.875rem;
+
+  --background: var(--brand-background);
+  --foreground: var(--brand-black);
+
+  --card: #FFFFFF;
+  --card-foreground: var(--brand-black);
+
+  --popover: #FFFFFF;
+  --popover-foreground: var(--palette-navy);
+
+  --primary: var(--palette-blue);
+  --primary-foreground: #FFFFFF;
+
+  --secondary: var(--palette-light-blue);
+  --secondary-foreground: var(--palette-navy);
+
+  --muted: var(--palette-light-blue);
+  --muted-foreground: var(--palette-text-secondary);
+
+  --accent: var(--palette-light-blue);
+  --accent-foreground: var(--palette-blue);
+
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+
+  --success: #22C55E;
+  --success-foreground: #FFFFFF;
+
+  --warning: #F59E0B;
+  --warning-foreground: #431407;
+
+  --info: #06B6D4;
+  --info-foreground: #FFFFFF;
+
+  --border: var(--palette-border);
+  --input: #8CA6BF;
+  --ring: var(--palette-blue);
+
+  --sidebar: var(--palette-navy);
+  --sidebar-foreground: #E2EDFA;
+  --sidebar-primary: var(--palette-blue);
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #2D6095;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+
+  /* Navy and blue brand gradient; legacy accent names remain compatible */
+  --brand-1: var(--palette-navy);
+  --brand-2: var(--palette-navy-mid);
+  --brand-3: var(--palette-blue);
+  --accent-blue: var(--palette-blue);
+  --accent-violet: var(--palette-soft-blue);
+  --accent-cyan: #397EA7;
+  --gradient-brand: linear-gradient(135deg, var(--brand-1) 0%, var(--brand-2) 55%, var(--brand-3) 100%);
+  --gradient-brand-br: linear-gradient(135deg, var(--brand-1) 0%, var(--brand-2) 55%, var(--brand-3) 100%);
+
+  --background-secondary: var(--palette-light-blue);
+  --glass-bg: rgba(255, 255, 255, 0.95);
+  --glass-border: rgba(var(--palette-blue-rgb), 0.15);
+}
+
+/* Customer-selected profile designs retain their existing light palette. */
 .light-surface {
   /* 14px base radius (buttons); cards round up via --radius-2xl (24px) */
   --radius: 0.875rem;
@@ -119,6 +225,9 @@
   --background-secondary: #F1F5F9;
   --glass-bg: rgba(255, 255, 255, 0.95);
   --glass-border: rgba(124, 58, 237, 0.08);
+  --brand-glow-rgb: 79, 70, 229;
+  --brand-shadow-rgb: 79, 70, 229;
+  --public-text-gradient: initial;
 }
 
 .light-surface {
@@ -126,27 +235,27 @@
 }
 
 .dark {
-  --background: #0B0F19;
-  --background-secondary: #111827;
+  --background: #071725;
+  --background-secondary: #0C5E9E;
   --foreground: #FFFFFF;
 
-  --card: #1F2937;
+  --card: #0D2C49;
   --card-foreground: #FFFFFF;
 
-  --popover: #1F2937;
+  --popover: #0D2C49;
   --popover-foreground: #FFFFFF;
 
-  --primary: #8B5CF6;
+  --primary: #0082C6;
   --primary-foreground: #FFFFFF;
 
-  --secondary: #111827;
+  --secondary: #087CC1;
   --secondary-foreground: #FFFFFF;
 
-  --muted: #111827;
-  --muted-foreground: #9CA3AF;
+  --muted: #123A5D;
+  --muted-foreground: #C2D2E2;
 
-  --accent: #2D2440;
-  --accent-foreground: #C4B5FD;
+  --accent: #0C5E9E;
+  --accent-foreground: #FFFFFF;
 
   --destructive: #F87171;
   --destructive-foreground: #0B0F19;
@@ -160,26 +269,36 @@
   --info: #22D3EE;
   --info-foreground: #083344;
 
-  --border: #1F2937;
-  --input: #1F2937;
-  --ring: #8B5CF6;
+  --border: #315879;
+  --input: #315879;
+  --ring: #0082C6;
 
-  --sidebar: #0B0F19;
-  --sidebar-foreground: #9CA3AF;
-  --sidebar-primary: #8B5CF6;
+  --sidebar: var(--palette-navy);
+  --sidebar-foreground: #E2EDFA;
+  --sidebar-primary: var(--palette-blue);
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #1F2937;
+  --sidebar-accent: #087CC1;
   --sidebar-accent-foreground: #FFFFFF;
   --sidebar-border: rgba(255, 255, 255, 0.06);
 
-  /* Dark-theme brand gradient: violet -> pink premium SaaS accent pair */
-  --brand-1: #8B5CF6;
-  --brand-2: #A855F7;
-  --brand-3: #EC4899;
-  --accent-violet: #8B5CF6;
-  --glass-bg: rgba(17, 24, 39, 0.75);
-  --glass-border: rgba(139, 92, 246, 0.18);
+  /* Dark surfaces keep white text on navy-to-blue branded banners */
+  --brand-1: var(--palette-navy);
+  --brand-2: var(--palette-navy-mid);
+  --brand-3: var(--palette-blue);
+  --accent-violet: #0082C6;
+  --glass-bg: rgba(12, 94, 158, 0.94);
+  --glass-border: rgba(0, 130, 198, 0.25);
+  --chart-1: #62A8D6;
+  --chart-2: #A8CDE7;
+  --chart-3: #0082C6;
+  --chart-4: #C2D2E2;
+  --chart-5: #087CC1;
+  --chart-6: #52677F;
+  --public-accent-text: #62A8D6;
+  --public-dot: #315879;
+  --public-text-gradient: linear-gradient(135deg, #A8CDE7, #62A8D6);
 }
+
 
 * {
   border-color: var(--color-border);
@@ -371,7 +490,7 @@ body {
 
 /* Features page hero image: one-off entrance on the wrapper, then a slow
    float + subtle 3D tilt on the image itself (kept on separate elements so
-   the two transforms never fight), with a navy/green glow pulsing behind. */
+   the two transforms never fight), with a navy/blue glow pulsing behind. */
 @keyframes hero-enter {
   from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }
@@ -455,4 +574,46 @@ body {
   [data-slot="dialog-overlay"]:has(+ .theme-preview-dialog) {
     animation: none;
   }
+}
+
+/* Application form branding. Invalid controls keep their semantic error treatment. */
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  border-color: var(--input);
+}
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
+  border-color: var(--ring);
+}
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+.home-hero {
+  background-image: linear-gradient(135deg, var(--card), var(--background) 55%, var(--secondary));
+}
+.home-hero-highlight {
+  text-decoration: underline;
+  text-decoration-color: var(--palette-orange);
+  text-decoration-thickness: 3px;
+  text-underline-offset: .15em;
+}
+.home-hero .bg-gradient-brand {
+  background-image: var(--gradient-action);
+}
+
+/* Chart tooltips follow the same surfaces as menus and dialogs in either mode. */
+[data-slot="chart-container"] .recharts-default-tooltip {
+  background-color: var(--popover) !important;
+  color: var(--popover-foreground);
+  border-color: var(--border) !important;
+}
+
+/* Keep existing dark-mode shadows within customer-controlled profile previews. */
+.dark .light-surface,
+.dark .original-theme {
+  --brand-glow-rgb: 139, 92, 246;
+  --brand-shadow-rgb: 139, 92, 246;
+}
+
+[data-slot="chart-container"] .recharts-cartesian-axis-tick-value {
+  fill: var(--muted-foreground);
 }

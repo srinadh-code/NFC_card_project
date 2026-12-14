@@ -81,7 +81,8 @@ import NotFound from "@/pages/NotFound"
 
 // The favicon actually shipped in index.html — restored here the moment
 // an Admin-uploaded favicon (Settings → General → Branding) is removed.
-const DEFAULT_FAVICON_HREF = "/favicon.svg"
+// Use the complete artwork until the extracted symbol receives client approval.
+const DEFAULT_FAVICON_HREF = "/branding/vr-gateway-full.png"
 
 function App() {
   const bootstrapAdmin = useAdminSessionStore((s) => s.bootstrap)

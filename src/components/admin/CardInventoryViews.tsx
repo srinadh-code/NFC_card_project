@@ -11,7 +11,7 @@ type RowRenderer = (card: NfcCard, className?: string) => ReactNode
 
 function groupTone(profileId: string | number) {
   return Number(profileId) % 2 === 0
-    ? "bg-violet-50/80 hover:bg-violet-100/60 dark:bg-violet-500/10 dark:hover:bg-violet-500/15"
+    ? "bg-slate-50/80 hover:bg-slate-100/60 dark:bg-slate-500/10 dark:hover:bg-slate-500/15"
     : "bg-blue-50/80 hover:bg-blue-100/60 dark:bg-blue-500/10 dark:hover:bg-blue-500/15"
 }
 

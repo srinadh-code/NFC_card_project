@@ -289,7 +289,7 @@ export function ProductDetails({
             </Button>}
             <Button
               size="lg"
-              className="rounded-xl bg-gradient-to-r from-[var(--public-navy,#4F46E5)] via-[var(--public-navy-mid,#7C3AED)] to-[var(--public-accent,#EC4899)] text-white shadow-[0_10px_30px_rgba(var(--public-shadow-rgb,79,70,229),0.35)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_15px_35px_rgba(var(--public-shadow-rgb,79,70,229),0.45)]"
+              className="rounded-xl bg-gradient-to-r from-[var(--public-navy,#0C5E9E)] via-[var(--public-navy-mid,#087CC1)] to-[var(--public-accent,#0082C6)] text-white shadow-[0_10px_30px_rgba(var(--public-shadow-rgb,0,130,198),0.35)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_15px_35px_rgba(var(--public-shadow-rgb,0,130,198),0.45)]"
               disabled={preview || busy}
               onClick={() => onBuyNow?.(qty, shared ? "SHARED" : "INDIVIDUAL")}
             >
