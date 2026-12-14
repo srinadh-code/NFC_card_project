@@ -94,8 +94,8 @@ test('All Cards retains every physical row and highlights distinct shared profil
     assert.equal((html.match(/<td[^>]*colSpan="10"/g) ?? []).length, 2)
     assert.match(html, /3 Cards.*Profile #18/)
     assert.match(html, /3 Cards.*Profile #17/)
-    assert.match(html, /bg-violet-50/); assert.match(html, /bg-blue-50/)
-    assert.match(html, /dark:bg-violet-500/)
+    assert.match(html, /bg-slate-50/); assert.match(html, /bg-blue-50/)
+    assert.match(html, /dark:bg-slate-500/)
     assert.match(html, /Individual Profile/)
     assert.match(html, /Customer Email/); assert.match(html, /Activated On/)
   } finally { client.clear() }

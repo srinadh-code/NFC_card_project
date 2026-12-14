@@ -1941,7 +1941,7 @@ interface ApiAdminDashboard {
   order_trend: number
   revenue_trend: number
   card_trend: number
-  recent_orders: { id: number; customer_name: string; total: number; status: string; date: string }[]
+  recent_orders: { order_number?: string; id: number; customer_name: string; total: number; status: string; date: string }[]
 }
 
 export interface AdminDashboardStats {
@@ -1957,7 +1957,7 @@ export interface AdminDashboardStats {
   orderTrend: number
   revenueTrend: number
   cardTrend: number
-  recentOrders: { id: string; customerName: string; total: number; status: OrderStatus; date: string }[]
+  recentOrders: { orderNumber?: string; id: string; customerName: string; total: number; status: OrderStatus; date: string }[]
 }
 
 export const adminDashboardApi = {
@@ -1977,6 +1977,7 @@ export const adminDashboardApi = {
       revenueTrend: d.revenue_trend,
       cardTrend: d.card_trend,
       recentOrders: d.recent_orders.map((o) => ({
+        orderNumber: o.order_number,
         id: String(o.id),
         customerName: o.customer_name,
         total: o.total,
@@ -2327,6 +2328,7 @@ export const adminSupportApi = {
 // ---------------------------------------------------------------------
 
 interface ApiAdminTransaction {
+  order_number?: string
   id: number
   order_id: number
   customer_id: number
@@ -2341,6 +2343,7 @@ function toFrontendTransaction(t: ApiAdminTransaction): Transaction {
   return {
     id: String(t.id),
     orderId: String(t.order_id),
+    orderNumber: t.order_number,
     customerId: String(t.customer_id),
     customerName: t.customer_name,
     amount: Number(t.amount),
@@ -2466,10 +2469,10 @@ export interface OrderReportRow {
 export const adminReportApi = {
   sales: async (): Promise<SalesReportRow[]> => {
     const rows = await request<
-      { order_id: number; customer: string; amount: string; shipping: string; total: string; payment_status: string; order_status: string; date: string }[]
+      { order_id: number; order_number?: string; customer: string; amount: string; shipping: string; total: string; payment_status: string; order_status: string; date: string }[]
     >("/admin/reports/sales/")
     return rows.map((r) => ({
-      orderId: String(r.order_id),
+      orderId: r.order_number ?? String(r.order_id),
       customer: r.customer,
       amount: Number(r.amount),
       shipping: Number(r.shipping),
@@ -2512,10 +2515,10 @@ export const adminReportApi = {
 
   orders: async (): Promise<OrderReportRow[]> => {
     const rows = await request<
-      { order_id: number; customer: string; items: number; total: string; status: string; payment_method: string; date: string }[]
+      { order_id: number; order_number?: string; customer: string; items: number; total: string; status: string; payment_method: string; date: string }[]
     >("/admin/reports/orders/")
     return rows.map((r) => ({
-      orderId: String(r.order_id),
+      orderId: r.order_number ?? String(r.order_id),
       customer: r.customer,
       items: r.items,
       total: Number(r.total),
@@ -3133,8 +3136,8 @@ export function toFrontendPublicOrder(o: ApiPublicOrder): Order {
 }
 
 export const publicOrderTrackingApi = {
-  track: (orderNumber: string) =>
-    request<ApiPublicOrder>(`/orders/track/${encodeURIComponent(orderNumber)}/`, { auth: false }),
+  track: (orderNumber: string, token: string) =>
+    request<ApiPublicOrder>(`/orders/track/${encodeURIComponent(orderNumber)}/?token=${encodeURIComponent(token.trim())}`, { auth: false }),
 }
 
 // ---------------------------------------------------------------------

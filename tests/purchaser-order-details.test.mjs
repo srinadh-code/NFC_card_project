@@ -12,6 +12,7 @@ let vite
 let api
 let Dashboard
 let Orders
+let downloadInvoice
 let OrderDetailsView
 const identityKey = "__purchaserOrderDetailsIdentity"
 const originalFetch = globalThis.fetch
@@ -42,6 +43,9 @@ before(async () => {
         if (/\/store\/auth-store(?:\.ts)?$/.test(normalized)) return "\0purchaser-details-auth"
         if (/\/components\/ui\/dialog(?:\.tsx)?$/.test(normalized)) return "\0purchaser-details-dialog"
       },
+      transform(code, id) {
+        if (id.replaceAll("\\", "/").endsWith("/pages/customer/Orders.tsx")) return code + "\nexport { downloadInvoice };"
+      },
       load(id) {
         if (id === "\0purchaser-details-auth") {
           return `export const useCustomerAuthStore = (selector) => selector({ customer: globalThis.${identityKey} });`
@@ -62,7 +66,9 @@ before(async () => {
   })
   api = await vite.ssrLoadModule("/src/lib/api.ts")
   Dashboard = (await vite.ssrLoadModule("/src/pages/purchaser/PurchaserDashboard.tsx")).default
-  Orders = (await vite.ssrLoadModule("/src/pages/customer/Orders.tsx")).default
+  const orderModule = await vite.ssrLoadModule("/src/pages/customer/Orders.tsx")
+  Orders = orderModule.default
+  downloadInvoice = orderModule.downloadInvoice
   OrderDetailsView = (await vite.ssrLoadModule("/src/components/orders/OrderDetailsView.tsx")).OrderDetailsView
 })
 
@@ -291,4 +297,87 @@ test("selected-order API errors show a retry state without falling back to list 
   } finally {
     client.clear()
   }
+})
+
+test("VRG and legacy IDs render in full across purchaser history and order details", () => {
+  const client = queryClient()
+  const modern = { ...firstOrder(), order_number: "VRG-2026-000001" }
+  try {
+    client.setQueryData(customerOrderKeys.page("73"), history(modern, secondOrder()))
+    for (const Page of [Dashboard, Orders]) {
+      const html = render(Page, client)
+      assert.ok(html.includes("VRG-2026-000001"))
+      assert.ok(html.includes("NXTRK941666"))
+    }
+    assert.ok(details(modern).includes("VRG-2026-000001"))
+  } finally {
+    client.clear()
+  }
+})
+
+test("guest tracking sends the complete VRG ID and secret token", async () => {
+  const calls = []
+  globalThis.fetch = async (url) => {
+    calls.push(String(url))
+    return Response.json({ success: true, data: {} })
+  }
+  await api.publicOrderTrackingApi.track("VRG-2026-000001", "secret-token")
+  assert.ok(calls[0].includes("/orders/track/VRG-2026-000001/?token=secret-token"))
+  await api.ordersApi.trackPublic("ORD001001", "old-link-token")
+  assert.ok(calls[1].includes("order=ORD001001&token=old-link-token"))
+})
+
+
+test("downloaded invoices preserve both full order ID formats", async () => {
+  const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document")
+  const originalCreate = URL.createObjectURL
+  const originalRevoke = URL.revokeObjectURL
+  let captured
+  let filename
+  URL.createObjectURL = (blob) => { captured = blob; return "blob:test" }
+  URL.revokeObjectURL = () => {}
+  Object.defineProperty(globalThis, "document", { configurable: true, value: {
+    createElement: () => ({ set download(value) { filename = value }, click() {}, remove() {} }),
+    body: { appendChild() {} },
+  } })
+  try {
+    for (const code of ["VRG-2026-000001", "NXTRK382130"]) {
+      downloadInvoice({ ...firstOrder(), order_number: code })
+      assert.equal(filename, `invoice-order-${code}.txt`)
+      assert.ok((await captured.text()).includes(code))
+    }
+  } finally {
+    URL.createObjectURL = originalCreate
+    URL.revokeObjectURL = originalRevoke
+    if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument)
+    else delete globalThis.document
+  }
+})
+
+test("report CSVs and transaction details preserve modern and legacy order numbers", async () => {
+  const { toCsv } = await vite.ssrLoadModule("/src/components/admin/export-csv.ts")
+  for (const code of ["VRG-2026-000001", "NXTRK382130"]) {
+    globalThis.fetch = async (url) => Response.json({ success: true, data: [{
+      id: 11, order_id: 1001, order_number: code, customer: "Purchaser", customer_id: 73,
+      customer_name: "Purchaser", items: 3, amount: "999.00", total: "999.00", shipping: "0.00",
+      status: "PAID", payment_status: "PAID", order_status: "PENDING", payment_method: "COD", method: "COD",
+      date: "2026-12-14T00:00:00Z", created_at: "2026-12-14T00:00:00Z",
+    }] })
+    for (const rows of [await api.adminReportApi.sales(), await api.adminReportApi.orders()]) {
+      assert.equal(rows[0].orderId, code)
+      assert.ok(toCsv(rows.map((r) => ({ OrderID: r.orderId }))).includes(code))
+    }
+    const transactions = await api.adminTransactionApi.list({})
+    assert.equal(transactions.data[0].orderNumber, code)
+    assert.equal(transactions.data[0].orderId, "1001")
+  }
+})
+
+test("admin dashboard retains the numeric key and exposes the full display ID", async () => {
+  globalThis.fetch = async () => Response.json({ success: true, data: {
+    recent_orders: [{ id: 1001, order_number: "VRG-2026-000001", customer_name: "Purchaser", total: 999, status: "PENDING", date: "2026-12-14" }],
+  } })
+  const dashboard = await api.adminDashboardApi.get()
+  assert.equal(dashboard.recentOrders[0].id, "1001")
+  assert.equal(dashboard.recentOrders[0].orderNumber, "VRG-2026-000001")
 })

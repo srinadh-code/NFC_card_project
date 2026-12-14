@@ -213,6 +213,7 @@ export interface OrderAccount {
 }
 
 export interface Transaction {
+  orderNumber?: string
   id: string // TRX001
   orderId: string
   customerId: string

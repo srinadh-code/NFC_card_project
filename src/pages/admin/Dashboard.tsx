@@ -239,7 +239,7 @@ export default function AdminDashboard() {
             >
               <div className="flex flex-col gap-0.5">
                 <span className="text-sm font-medium">
-                  {order.customerName} placed order {order.id}
+                  {order.customerName} placed order {order.orderNumber ?? order.id}
                 </span>
                 <span className="text-xs text-muted-foreground">{formatDate(order.date)}</span>
               </div>

@@ -6,7 +6,6 @@ import {
   MapPin,
   MessageSquareQuote,
   Package,
-  ShoppingCart,
   Settings,
   UserCircle,
 } from "lucide-react"
@@ -59,14 +58,6 @@ export function PurchaserSidebar({ onNavigate }: PurchaserSidebarProps) {
       </nav>
 
       <div className="space-y-1 border-t border-white/10 p-3">
-        <NavLink
-          to="/shop"
-          onClick={onNavigate}
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-white"
-        >
-          <ShoppingCart className="size-4.5" />
-          Order More Cards
-        </NavLink>
         {/* Same login, second dashboard — only for accounts that also hold a card. */}
         {isRecipient && (
           <NavLink

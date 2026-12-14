@@ -10,6 +10,8 @@ import { PasswordInput, PasswordRequirements } from "@/components/ui/password-in
 import { BrandMark } from "@/components/layout/BrandMark"
 import { PurchaserSetupRequestForm } from "@/components/auth/PurchaserSetupRequestForm"
 import { ApiError, authApi, type AccountSetupPurpose } from "@/lib/api"
+import { useCustomerSessionStore } from "@/store/auth-store"
+import { queryClient } from "@/lib/query-client"
 import { PASSWORD_MAX_LENGTH, isPasswordValid, passwordRequirementsMessage } from "@/lib/utils"
 
 type FieldErrors = Partial<Record<"next" | "confirm", string>>
@@ -149,6 +151,8 @@ export default function SetPassword() {
     try {
       const result = await authApi.completeActivation({ token, new_password: next, confirm_password: confirm, purpose })
       toast.success(isPurchaser ? "Password created. You can now log in to My Orders." : "Password created. Your account is active.")
+      await useCustomerSessionStore.getState().refresh()
+      void queryClient.invalidateQueries()
       setDone(result)
     } catch (err) {
       if (err instanceof ApiError) {
