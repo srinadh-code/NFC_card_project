@@ -67,18 +67,13 @@ class SetupDispatchRecoveryTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             call_command("retry_onboarding_emails", stdout=StringIO(), skip_checks=True)
 
-    def test_self_buyers_receive_purchaser_setup_immediately_for_each_product(self):
+    def test_self_buyers_wait_for_recipient_setup_for_each_product(self):
         for card_type in ("CUSTOM", "REVIEW"):
             with self.subTest(card_type=card_type):
                 buyer, _, order, session = self.purchase(card_type=card_type, self_recipient=True)
-                self.assertTrue(self.start(order, session))
-                self.assertEqual(mail.outbox[-1].to, [buyer.email])
-                self.assertIn("purpose=purchaser", mail.outbox[-1].body)
-                record = self.purchaser_credential(buyer)
-                self.assertEqual((record.email_status, record.email_attempts), ("SENT", 1))
-                self.assertIsNotNone(record.email_sent_at)
-                self.assertEqual(order.status, "PENDING")
-                buyer.refresh_from_db()
+                self.assertFalse(self.start(order, session))
+                self.assertEqual(mail.outbox, [])
+                self.assertFalse(buyer.otps.filter(purpose=EmailOTP.Purpose.PURCHASER).exists())
                 self.assertTrue(buyer.must_change_password)
 
     def test_failed_purchaser_delivery_can_retry_with_one_valid_replacement(self):
@@ -180,7 +175,7 @@ class SetupDispatchRecoveryTests(TestCase):
 
     @override_settings(ONBOARDING_EMAIL_SYNC=False)
     def test_superseded_purchaser_worker_sends_no_invalid_link(self):
-        buyer, _, order, session = self.purchase(self_recipient=True)
+        buyer, _, order, session = self.purchase()
         with patch("accounts.onboarding.threading.Thread") as thread:
             self.assertTrue(self.start(order, session))
             purchaser_worker = thread.call_args.kwargs["target"]
@@ -261,7 +256,7 @@ class SetupDispatchRecoveryTests(TestCase):
                         self.assertIn("manage your digital business profile", mail.outbox[-1].body)
                         self.assertNotIn("Google Review workspace", mail.outbox[-1].body)
 
-    def recipient_worker_superseded_by_purchaser_recovery(self, *, accepted):
+    def recipient_worker_recovered_inflight(self, *, accepted, same_purpose):
         buyer, _, order, _ = self.purchase(self_recipient=True)
         with patch("accounts.onboarding.threading.Thread") as thread:
             with self.captureOnCommitCallbacks(execute=True):
@@ -269,34 +264,53 @@ class SetupDispatchRecoveryTests(TestCase):
             old_worker = thread.call_args.kwargs["target"]
             activation = buyer.otps.get(purpose="ACTIVATE")
 
-            def finish_after_purchaser_recovery(*_args):
+            def finish_after_recovery(*_args):
                 with self.captureOnCommitCallbacks(execute=True):
-                    self.assertTrue(onboarding.request_purchaser_setup(buyer.email))
+                    if same_purpose:
+                        self.assertTrue(onboarding.reissue_and_send(buyer))
+                    else:
+                        self.assertTrue(onboarding.request_purchaser_setup(buyer.email))
                 return accepted
 
             with patch("accounts.onboarding.connection.close"), patch("accounts.onboarding.time.sleep"), \
-                    patch("accounts.onboarding._send", side_effect=finish_after_purchaser_recovery) as send:
+                    patch("accounts.onboarding._send", side_effect=finish_after_recovery) as send:
                 old_worker()
-            send.assert_called_once()
+            self.assertEqual(send.call_count, 1 if accepted or same_purpose else 3)
         activation.refresh_from_db()
-        self.assertTrue(activation.is_used)
-        purchaser = self.purchaser_credential(buyer)
-        self.assertEqual(purchaser.email_status, "PENDING")
-        self.assertFalse(purchaser.is_used)
+        self.assertEqual(activation.is_used, same_purpose)
         record = CustomerOnboarding.objects.get(user=buyer)
-        self.assertEqual(record.email_status, "PENDING")
-        self.assertEqual(record.email_attempts, 0)
-        self.assertEqual(record.email_last_error, "")
-        self.assertIsNone(record.email_sent_at)
         allocation = order.recipients.get()
-        self.assertEqual(allocation.invitation_status, "PENDING")
-        self.assertIsNone(allocation.invitation_sent_at)
+        if same_purpose:
+            self.assertEqual(record.email_status, "PENDING")
+            self.assertEqual(record.email_attempts, 0)
+            self.assertEqual(record.email_last_error, "")
+            self.assertIsNone(record.email_sent_at)
+            self.assertEqual(allocation.invitation_status, "PENDING")
+            self.assertIsNone(allocation.invitation_sent_at)
+            self.assertTrue(buyer.otps.filter(purpose="ACTIVATE", is_used=False).exists())
+        else:
+            # Purchaser recovery and recipient activation are independent:
+            # delivery evidence for either purpose must not overwrite the other.
+            purchaser = self.purchaser_credential(buyer)
+            self.assertEqual(purchaser.email_status, "PENDING")
+            self.assertFalse(purchaser.is_used)
+            self.assertEqual(record.email_status, "SENT" if accepted else "FAILED")
+            self.assertEqual(record.email_attempts, 1 if accepted else 3)
+            self.assertEqual(allocation.invitation_status, "SENT" if accepted else "PENDING")
         self.assertEqual(mail.outbox, [])
 
     @override_settings(ONBOARDING_EMAIL_SYNC=False)
-    def test_inflight_recipient_acceptance_cannot_mark_superseded_link_as_sent(self):
-        self.recipient_worker_superseded_by_purchaser_recovery(accepted=True)
+    def test_inflight_recipient_acceptance_cannot_mark_replaced_recipient_link_as_sent(self):
+        self.recipient_worker_recovered_inflight(accepted=True, same_purpose=True)
 
     @override_settings(ONBOARDING_EMAIL_SYNC=False)
-    def test_inflight_recipient_failure_cannot_overwrite_new_purchaser_recovery(self):
-        self.recipient_worker_superseded_by_purchaser_recovery(accepted=False)
+    def test_inflight_recipient_failure_cannot_overwrite_replaced_recipient_link(self):
+        self.recipient_worker_recovered_inflight(accepted=False, same_purpose=True)
+
+    @override_settings(ONBOARDING_EMAIL_SYNC=False)
+    def test_purchaser_recovery_does_not_invalidate_inflight_recipient_acceptance(self):
+        self.recipient_worker_recovered_inflight(accepted=True, same_purpose=False)
+
+    @override_settings(ONBOARDING_EMAIL_SYNC=False)
+    def test_recipient_retry_failure_does_not_overwrite_purchaser_recovery(self):
+        self.recipient_worker_recovered_inflight(accepted=False, same_purpose=False)

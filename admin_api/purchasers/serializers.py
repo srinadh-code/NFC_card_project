@@ -10,6 +10,7 @@ class AdminPurchaserSerializer(serializers.ModelSerializer):
     name = serializers.CharField(source="purchaser_name", read_only=True)
     email = serializers.CharField(source="purchaser_email", read_only=True)
     phone = serializers.CharField(source="purchaser_phone", read_only=True)
+    purchase_configuration = serializers.CharField(read_only=True)
     total_cards_purchased = serializers.SerializerMethodField()
     total_amount_paid = serializers.DecimalField(source="total", max_digits=14, decimal_places=2, read_only=True)
     purchase_date = serializers.DateTimeField(source="placed_at", read_only=True)
@@ -18,7 +19,7 @@ class AdminPurchaserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ["id", "order_number", "customer_id", "name", "email", "phone", "total_cards_purchased",
+        fields = ["id", "order_number", "customer_id", "name", "email", "phone", "purchase_configuration", "total_cards_purchased",
                   "total_amount_paid", "purchase_date", "total_cards_assigned", "total_cards_activated"]
         read_only_fields = fields
 

@@ -55,6 +55,8 @@ def recipient_users():
 def is_recipient(user):
     if not getattr(user, "is_authenticated", False) or user.role != User.Role.CUSTOMER:
         return False
+    if user.must_change_password and user.orders.exists():
+        return False
     # Not cached on the user object: the same object can outlive the moment
     # a recipient allocation is linked, and this is a single EXISTS query.
     return recipient_users().filter(pk=user.pk).exists()

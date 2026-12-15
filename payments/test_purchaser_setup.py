@@ -245,20 +245,17 @@ class PurchaserSetupTests(APITestCase):
         self.client.force_authenticate(user)
         self.assertCountEqual([entry["id"] for entry in self.client.get(reverse("my-orders")).data["data"]], [first.pk, second.pk])
 
-    def test_self_recipient_gets_immediate_purchaser_setup_then_processing_activation(self):
+    def test_self_recipient_receives_only_processing_activation(self):
         _, paid, order = self._buy(["srinadh@example.com"])
-        self.assertEqual(paid.data["data"]["purchaser_setup"], "required")
-        self.assertEqual([message.to for message in self._setup_messages()], [["srinadh@example.com"]])
-        purchaser_token = self._token()
-        self.assertEqual(self._check(purchaser_token).status_code, 200)
+        self.assertEqual(paid.data["data"]["purchaser_setup"], "recipient")
+        self.assertEqual(self._setup_messages(), [])
         self.assertEqual(self._recipient_messages(), [])
         self.assertEqual(order.recipients.get().user_id, order.customer_id)
         self._processing(order)
-        self.assertEqual(self._check(purchaser_token).status_code, 200)
         self.assertEqual([message.to for message in self._recipient_messages()], [["srinadh@example.com"]])
         self.assertEqual(self._complete(self._token(self._recipient_messages()[0]), purpose="recipient").status_code, 200)
         self.assertEqual(Profile.objects.filter(user=order.customer).count(), 1)
-        self.assertEqual(len(self._setup_messages()), 1)
+        self.assertEqual(self._setup_messages(), [])
 
     def test_recipients_receive_only_their_existing_recipient_account_ready_emails(self):
         _, _, order = self._buy()
@@ -281,7 +278,9 @@ class PurchaserSetupTests(APITestCase):
         self.assertEqual(second_result.data["data"]["purchaser_setup"], "active")
         self._processing(second)
         self.assertEqual(len(self._setup_messages()), 1)
-        self.assertEqual(len(self._recipient_messages()), 1)
+        self.assertEqual(self._recipient_messages(), [])
+        ready = [m for m in mail.outbox if m.subject == onboarding.CARD_READY_SUBJECT]
+        self.assertEqual(len(ready), 1)
         self.assertEqual(User.objects.filter(email="srinadh@example.com").count(), 1)
         self.assertEqual(Profile.objects.filter(user=first.customer).count(), 1)
         self.client.force_authenticate(first.customer)

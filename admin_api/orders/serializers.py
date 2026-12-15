@@ -14,6 +14,9 @@ TRACKING_LABELS = ["Order Placed", "Order Confirmed", "Shipped", "Out for Delive
 
 class OrderItemSerializer(serializers.ModelSerializer):
     previous_order = serializers.CharField(source="repeat_source.order.order_number", read_only=True, default=None)
+    existing_profile_id = serializers.IntegerField(source="repeat_source.profile_id", read_only=True, default=None)
+    purchase_configuration = serializers.CharField(read_only=True)
+
     class Meta:
         model = OrderItem
         fields = [
@@ -23,6 +26,8 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "profile_configuration",
             "repeat_source_id",
             "previous_order",
+            "existing_profile_id",
+            "purchase_configuration",
             "color",
             "qty",
             "pricing_tier",
@@ -176,6 +181,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
     customer_email = serializers.SerializerMethodField()
     customer_phone = serializers.SerializerMethodField()
     items = OrderItemSerializer(many=True, read_only=True)
+    purchase_configuration = serializers.CharField(read_only=True)
     recipients = serializers.SerializerMethodField()
     total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     subtotal = serializers.SerializerMethodField()
@@ -198,6 +204,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
             "customer_name",
             "customer_email",
             "customer_phone",
+            "purchase_configuration",
             "items",
             "recipients",
             "amount",
@@ -333,6 +340,17 @@ class AdminOrderSerializer(serializers.ModelSerializer):
                 done = date is not None
             steps.append({"label": label, "date": date, "done": done})
         return steps
+
+
+class AdminOrderNavigationSerializer(AdminOrderSerializer):
+    configuration_targets = serializers.SerializerMethodField()
+
+    class Meta(AdminOrderSerializer.Meta):
+        fields = AdminOrderSerializer.Meta.fields + ["configuration_targets"]
+        read_only_fields = fields
+
+    def get_configuration_targets(self, obj):
+        return self.context["configuration_targets"][obj.pk]
 
 
 class OrderItemWriteSerializer(serializers.Serializer):

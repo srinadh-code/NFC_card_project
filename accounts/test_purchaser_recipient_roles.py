@@ -149,8 +149,7 @@ class PurchaserRecipientRoleTests(APITestCase):
         self.assertEqual(buyer.password, password_hash, "existing password is not reset")
         self.assertEqual(roles_for(buyer), ["PURCHASER"])
         self._processing(second)
-        message = next(m for m in self._recipient_messages() if m.to == [BUYER])
-        self.assertEqual(self._complete(self._token(message), purpose="recipient").status_code, 200)
+        self.assertFalse(any(m.to == [BUYER] for m in self._recipient_messages()))
         buyer.refresh_from_db()
         self.assertEqual(roles_for(buyer), ["PURCHASER", "RECIPIENT"])
 
