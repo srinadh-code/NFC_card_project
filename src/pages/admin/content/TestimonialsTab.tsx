@@ -84,7 +84,7 @@ export default function TestimonialsTab() {
   const act = (id: number, action: AdminTestimonialAction) => moderate.mutate({ id, action })
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Total Testimonials" value={stats?.total ?? "—"} icon={MessageSquareQuote} />
         <StatCard label="Pending" value={stats?.pending ?? "—"} icon={Clock} />
@@ -130,7 +130,7 @@ export default function TestimonialsTab() {
               ))}
             </div>
           ) : listQuery.isError ? (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
               <p className="text-sm text-muted-foreground">
                 {errorMessage(listQuery.error, "Unable to load testimonials. Please try again.")}
               </p>
@@ -188,7 +188,7 @@ export default function TestimonialsTab() {
                   ))}
                   {rows.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
                         {search || statusFilter !== "ALL"
                           ? "No testimonials match your filters."
                           : "No testimonials yet. They'll appear here as customers submit them."}

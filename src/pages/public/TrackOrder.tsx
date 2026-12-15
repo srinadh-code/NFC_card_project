@@ -112,7 +112,7 @@ function TokenTrackOrder() {
     <div>
       <PageHeader title="Track Your Order" subtitle="Enter your order ID to see its live status." />
 
-      <section className="px-4 py-12">
+      <section className="px-4 py-(--spacing-section)">
         <div className="mx-auto max-w-xl">
           {customerName && (
             <p className="mb-3 text-sm text-muted-foreground">
@@ -343,7 +343,7 @@ function ManualTrackOrder() {
         subtitle="Enter your order ID to view delivery progress, estimated delivery and shipment details."
       />
 
-      <section className="px-4 py-12">
+      <section className="px-4 py-(--spacing-section)">
         <div className="mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.4)]">
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <div className="space-y-1.5">

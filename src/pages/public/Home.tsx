@@ -77,8 +77,8 @@ export default function Home() {
   return (
     <div>
       {/* Hero */}
-      <section className="home-hero relative overflow-hidden bg-background pb-12 pt-12 sm:pt-15 lg:pt-12">
-        <div className="container-page grid items-center gap-12 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] xl:gap-8">
+      <section className="home-hero relative overflow-hidden bg-background py-(--spacing-section)">
+        <div className="container-page grid items-center gap-8 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] xl:gap-8">
           <div>
             {isLoading ? (
               <div className="space-y-4">
@@ -102,7 +102,7 @@ export default function Home() {
                 <p className="mt-6 max-w-lg text-lg text-muted-foreground">{hero?.description}</p>
               </>
             )}
-            <div className="mt-10 flex flex-wrap gap-4">
+            <div className="mt-6 flex flex-wrap gap-3">
               <Button
                 size="lg"
                 variant="gradient"
@@ -123,7 +123,7 @@ export default function Home() {
               </Button>
             </div>
             {data && data.hero_features.length > 0 && (
-              <div className="mt-10 grid grid-cols-2 gap-6 sm:grid-cols-4">
+              <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {data.hero_features.map((item) => {
                   const Icon = resolveIcon(item.icon)
                   return (
@@ -187,8 +187,8 @@ export default function Home() {
 
         {/* Bottom info bar — glassmorphism strip */}
         {data && data.bottom_bar.length > 0 && (
-          <div className="container-page mt-12">
-            <div className="glass-panel grid grid-cols-1 divide-y divide-border rounded-[24px] p-6 shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.5)] sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:p-8">
+          <div className="container-page mt-8">
+            <div className="glass-panel grid grid-cols-1 divide-y divide-border rounded-[24px] p-6 shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.5)] sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:p-6">
               {data.bottom_bar.map((item) => {
                 const Icon = item.icon ? resolveIcon(item.icon) : null
                 return (
@@ -256,7 +256,7 @@ export default function Home() {
 
       {/* NFC Showcase */}
       {isLoading ? (
-        <section className="bg-background py-20">
+        <section className="bg-background py-(--spacing-section)">
           <div className="container-page space-y-4">
             <Skeleton className="h-8 w-64" />
             <Skeleton className="h-24 w-full max-w-lg" />
@@ -288,7 +288,7 @@ export default function Home() {
 
       {/* Stats */}
       {isLoading ? (
-        <section className="bg-background px-4 py-12">
+        <section className="bg-background px-4 py-(--spacing-section)">
           <div className="mx-auto grid max-w-5xl grid-cols-2 gap-8 sm:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-16 w-full" />
@@ -297,7 +297,7 @@ export default function Home() {
         </section>
       ) : (
         data && data.statistics.length > 0 && (
-          <section className="bg-background px-4 py-12">
+          <section className="bg-background px-4 py-(--spacing-section)">
             <div ref={statisticsRef} className="mx-auto grid max-w-5xl grid-cols-2 gap-8 sm:grid-cols-4">
               {data.statistics.map((s) => (
                 <StatCounter key={s.id} value={s.value} label={s.label} />
@@ -308,9 +308,9 @@ export default function Home() {
       )}
 
       {/* Our Story */}
-      <section className="bg-secondary py-14 sm:py-16">
+      <section className="bg-secondary py-(--spacing-section)">
         <div className="container-page">
-          <div className="grid items-center gap-12 lg:grid-cols-2">
+          <div className="grid items-center gap-8 lg:grid-cols-2">
             <div>
               <h2 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">Our Story</h2>
               <p className="mt-5 text-base leading-relaxed text-muted-foreground sm:text-[17px] lg:text-lg">
@@ -336,14 +336,14 @@ export default function Home() {
             </div>
           </div>
           {isLoading ? (
-            <div className="mt-12 grid grid-cols-2 gap-6 lg:grid-cols-4">
+            <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-32 w-full" />
               ))}
             </div>
           ) : (
             data && data.values.length > 0 && (
-              <div className="mt-12 grid grid-cols-2 gap-6 lg:grid-cols-4">
+              <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
                 {data.values.map((v) => {
                   const Icon = resolveIcon(v.icon)
                   return (
@@ -364,7 +364,7 @@ export default function Home() {
 
       {/* Why choose */}
       {features && features.length > 0 && (
-        <section className="bg-background py-14 sm:py-16">
+        <section className="bg-background py-(--spacing-section)">
           <div className="container-page">
             <div className="mx-auto max-w-2xl text-center">
               <h2 className="text-3xl font-bold tracking-tight text-foreground">Why Choose VR's GATEWAY?</h2>
@@ -372,7 +372,7 @@ export default function Home() {
                 Everything you need to network smarter, in one tiny card.
               </p>
             </div>
-            <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {features.slice(0, 4).map((f) => (
                 <FeatureCard key={f.id} icon={resolveIcon(f.icon)} title={f.title} description={f.description} />
               ))}
@@ -383,7 +383,7 @@ export default function Home() {
 
       {/* Testimonials — GET /api/testimonials/ (approved + active only). */}
       {testimonialsLoading ? (
-        <section className="bg-secondary py-14 sm:py-16">
+        <section className="bg-secondary py-(--spacing-section)">
           <div className="container-page grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} className="h-56 w-full" />
@@ -391,7 +391,7 @@ export default function Home() {
           </div>
         </section>
       ) : (
-        <section className="bg-secondary py-14 sm:py-16">
+        <section className="bg-secondary py-(--spacing-section)">
           <div className="container-page">
             <div className="mx-auto max-w-2xl text-center">
               <h2 className="text-3xl font-bold tracking-tight text-foreground">
@@ -421,7 +421,7 @@ export default function Home() {
 
       {/* FAQ preview */}
       {isLoading ? (
-        <section className="bg-background px-4 py-14 sm:py-16">
+        <section className="bg-background px-4 py-(--spacing-section)">
           <div className="mx-auto max-w-3xl space-y-3">
             <Skeleton className="mx-auto h-8 w-72" />
             <Skeleton className="h-64 w-full" />
@@ -429,7 +429,7 @@ export default function Home() {
         </section>
       ) : (
         data && data.faqs_preview.length > 0 && (
-          <section className="bg-background px-4 py-14 sm:py-16">
+          <section className="bg-background px-4 py-(--spacing-section)">
             <div className="mx-auto max-w-3xl">
               <div className="mx-auto max-w-2xl text-center">
                 <h2 className="text-3xl font-bold tracking-tight text-foreground">
@@ -468,9 +468,9 @@ export default function Home() {
 
       {/* Contact CTA */}
       {data?.cta && (
-        <section className="bg-secondary px-4 py-14 sm:py-16">
+        <section className="bg-secondary px-4 py-(--spacing-section)">
           <div className="mx-auto max-w-4xl">
-            <div className="relative overflow-hidden rounded-[24px] border border-border bg-card p-10 text-center shadow-[0_10px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.5)] sm:p-12">
+            <div className="relative overflow-hidden rounded-[24px] border border-border bg-card p-6 text-center shadow-[0_10px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.5)] sm:p-8">
               <div className="pointer-events-none absolute -left-16 -top-16 size-56 rounded-full bg-primary/10 blur-3xl" />
               <div className="pointer-events-none absolute -bottom-16 -right-16 size-56 rounded-full bg-[var(--public-bright)]/10 blur-3xl" />
               <div className="relative mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-brand-br text-white shadow-[0_4px_14px_rgba(var(--public-shadow-rgb),0.4)]">

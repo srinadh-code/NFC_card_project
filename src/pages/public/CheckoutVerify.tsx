@@ -98,8 +98,8 @@ export default function CheckoutVerify() {
 
   if (justVerified && contact) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-12 sm:py-16">
-        <div className="rounded-2xl border bg-card p-6 text-center shadow-sm sm:p-8" role="status" aria-live="polite">
+      <div className="mx-auto max-w-xl px-4 py-8 sm:py-12">
+        <div className="rounded-2xl border bg-card p-5 text-center shadow-sm sm:p-6" role="status" aria-live="polite">
           <CheckCircle2 className="mx-auto size-12 text-success" aria-hidden="true" />
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-foreground">
             {contact.channel === "EMAIL" ? "Email verified" : "Mobile number verified"}
@@ -117,7 +117,7 @@ export default function CheckoutVerify() {
 
   if (bulkRecipientCount !== null && !recipientDetailsConfirmed) {
     return (
-      <div className="mx-auto max-w-xl space-y-4 px-4 py-12 sm:py-16">
+      <div className="mx-auto max-w-xl space-y-4 px-4 py-8 sm:py-12">
         <BulkRecipientFields
           count={bulkRecipientCount}
           recipients={recipientProducts}
@@ -134,8 +134,8 @@ export default function CheckoutVerify() {
   }
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-12 sm:py-16">
-      <div className="rounded-2xl border bg-card p-6 shadow-sm sm:p-8">
+    <div className="mx-auto max-w-xl px-4 py-8 sm:py-12">
+      <div className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
         <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <ShieldCheck className="size-6" aria-hidden="true" />
         </span>

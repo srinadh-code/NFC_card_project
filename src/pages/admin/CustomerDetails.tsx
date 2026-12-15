@@ -57,7 +57,7 @@ export default function AdminCustomerDetails() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-28 w-full" />
         <Skeleton className="h-96 w-full" />
@@ -97,7 +97,7 @@ export default function AdminCustomerDetails() {
   const totalSpent = orders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + o.total, 0)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <Link to="/admin/customers" className="hover:text-foreground hover:underline">
           Customers

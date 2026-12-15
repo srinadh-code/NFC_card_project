@@ -72,7 +72,7 @@ export default function OrderSuccess() {
   }, [state?.orderId])
 
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-24 text-center">
+    <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-12 text-center">
       <CheckCircle2 className="size-20 text-success" />
       <h1 className="mt-6 text-3xl font-bold text-foreground">Order Placed Successfully</h1>
       {orderNumber && <p className="mt-4 font-mono text-lg font-bold text-primary">Order ID: {orderNumber}</p>}
@@ -93,7 +93,7 @@ export default function OrderSuccess() {
       {state?.purchaserSetup === "active" && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
         Your existing login is ready to use. View this purchase in My Orders.
       </p>}
-      <div className="mt-10 flex flex-wrap justify-center gap-4">
+      <div className="mt-6 flex flex-wrap justify-center gap-4">
         <Button size="lg" onClick={() => navigate("/shop")}>
           Continue Shopping
         </Button>

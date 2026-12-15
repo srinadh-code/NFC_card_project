@@ -192,7 +192,7 @@ export default function CustomerOrders() {
   const trackingOrder = trackingApiOrder ? toFrontendOrder(trackingApiOrder) : null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">Orders</h1>
         <p className="text-sm text-muted-foreground">View your order history and track deliveries.</p>
@@ -212,7 +212,7 @@ export default function CustomerOrders() {
         </Card>
       ) : orders.length === 0 ? (
         <Card className="rounded-2xl">
-          <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
+          <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
             <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
               <PackageSearch className="size-7" />
             </span>

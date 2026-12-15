@@ -12,7 +12,7 @@
   min-width: 0;
   align-items: center;
   overflow: hidden;
-  padding: 40px 24px;
+  padding: 32px 24px;
 }
 
 .login-branding-content {
@@ -59,7 +59,7 @@
 .login-tap-label { position: absolute; bottom: 0; left: 3%; display: flex; align-items: center; gap: 6px; color: #c7def299; font-size: 10px; }
 .login-tap-label svg { width: 13px; height: 13px; }
 
-.login-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; padding-top: 24px; border-top: 1px solid #ffffff1a; }
+.login-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; padding-top: 20px; border-top: 1px solid #ffffff1a; }
 .login-feature { display: flex; align-items: flex-start; gap: 10px; }
 .login-feature-icon { display: grid; width: 32px; height: 32px; flex-shrink: 0; place-items: center; border: 1px solid #ffffff1a; border-radius: 9px; background: rgba(var(--palette-blue-rgb), .08); color: var(--palette-light-blue); }
 .login-feature-icon svg { width: 16px; height: 16px; }
@@ -72,8 +72,8 @@
 .login-logo { width: 240px; max-width: 100%; background: transparent; }
 
 @media (min-width: 640px) {
-  .login-branding { padding: 48px; }
-  .login-form-panel { padding: 32px; }
+  .login-branding { padding: 32px; }
+  .login-form-panel { padding: 24px; }
   .login-products { height: 290px; }
   .login-feature h2 { font-size: 13px; }
   .login-feature p { font-size: 12px; }
@@ -81,7 +81,7 @@
 
 @media (min-width: 1024px) {
   .login-page { flex-direction: row; }
-  .login-branding { order: 1; width: 50%; padding: clamp(32px, 4vw, 72px); }
+  .login-branding { order: 1; width: 50%; padding: clamp(24px, 3vw, 48px); }
   .login-form-panel { order: 2; width: 50%; padding: 24px 40px; }
   .login-form-stack { gap: 14px; }
   .login-logo { width: 260px; }

@@ -18,7 +18,7 @@ export default function AdminWebsiteContent() {
   const tab = searchParams.get("tab") || "home"
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Website Content</h1>
         <p className="text-sm text-muted-foreground">Manage the content shown on the public marketing site.</p>

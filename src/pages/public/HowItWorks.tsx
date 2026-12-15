@@ -32,7 +32,7 @@ export default function HowItWorks() {
   if (isError) {
     return (
       <div>
-        <p className="py-24 text-center text-muted-foreground">
+        <p className="py-12 text-center text-muted-foreground">
           Couldn&apos;t load this page&apos;s content. Please try again shortly.
         </p>
       </div>
@@ -44,13 +44,13 @@ export default function HowItWorks() {
       <PageHeader
         title="How VR's GATEWAY Works"
         subtitle="Get from unboxing to your first tap in five simple steps."
-        className="py-10 sm:py-12 lg:py-14"
+        className="py-(--spacing-section)"
       />
 
-      <section className="bg-background py-10 sm:py-12 lg:py-14">
+      <section className="bg-background py-(--spacing-section)">
         <div className="container-page">
           {isLoading ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-52 w-full rounded-[24px]" />
               ))}
@@ -58,7 +58,7 @@ export default function HowItWorks() {
           ) : (
             steps &&
             steps.length > 0 && (
-              <div ref={stepsRef} className="relative grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5">
+              <div ref={stepsRef} className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 <div className="pointer-events-none absolute inset-x-0 top-14 hidden h-0.5 bg-gradient-brand opacity-20 lg:block" />
                 {steps.map((step, i) => {
                   const Icon = resolveIcon(step.icon)
@@ -87,7 +87,7 @@ export default function HowItWorks() {
         </div>
       </section>
 
-      <CtaBanner title="Ready to get your VR's GATEWAY Card?" buttonLabel="Order Now" className="py-12 sm:py-14" />
+      <CtaBanner title="Ready to get your VR's GATEWAY Card?" buttonLabel="Order Now" className="py-(--spacing-section)" />
     </div>
   )
 }

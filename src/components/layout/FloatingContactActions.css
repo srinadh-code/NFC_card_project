@@ -1,0 +1,71 @@
+.floating-contact-actions {
+  --support-inset: 20px;
+  --support-safe-bottom: env(safe-area-inset-bottom, 0px);
+  position: fixed;
+  right: calc(var(--support-inset) + env(safe-area-inset-right, 0px));
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.support-action-group { position: relative; pointer-events: auto; }
+.support-action {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: 0 3px 12px #10264a26;
+  transition: filter .15s ease, box-shadow .15s ease;
+}
+.support-action svg { width: 24px; height: 24px; }
+.support-whatsapp { background: #25d366; }
+.support-call { background: #087cc1; }
+.support-action:hover { filter: brightness(.94); box-shadow: 0 4px 14px #10264a40; }
+.support-action:focus-visible { outline: 3px solid #0c5e9e; outline-offset: 4px; }
+.support-action-tip {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-right: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fff;
+  color: #10264a;
+  box-shadow: 0 2px 10px #10264a26;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.support-action-group:hover .support-action-tip,
+.support-action-group:focus-within .support-action-tip { visibility: visible; opacity: 1; }
+.support-action-tip::after {
+  content: "";
+  position: absolute;
+  left: 100%;
+  top: 0;
+  width: 8px;
+  height: 100%;
+}
+/* Radix dialogs/sheets are portalled outside the layout. Hide, rather than
+   letting fixed actions compete with their focus trap or obscure controls. */
+body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], dialog[open], [data-slot="sheet-overlay"][data-state="open"]) .floating-contact-actions { visibility: hidden; }
+.support-copy-number {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #eaf5fc;
+  color: #0c5e9e;
+  cursor: pointer;
+  font-size: 12px;
+}
+.support-copy-number:focus-visible { outline: 2px solid #0c5e9e; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .support-action { transition: none; }
+}

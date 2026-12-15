@@ -128,7 +128,7 @@ export default function CustomerAnalytics() {
   const totals = summaryQuery.data?.totals
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">Analytics</h1>
         <p className="text-sm text-muted-foreground">

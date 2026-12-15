@@ -331,13 +331,23 @@ body {
   padding-inline: clamp(1.5rem, 5vw, 5rem);
 }
 
+/* Content spacing only. Control sizes, previews, and full-height shells keep
+   their own dimensions. Utilities remain overridable by responsive classes. */
+@theme {
+  --spacing-section: 2rem;
+  --spacing-panel: 1.25rem;
+}
+@media (min-width: 640px) {
+  :root { --spacing-section: 3rem; }
+}
+
 /* Equal-width/equal-height card grid whose incomplete last row is centered.
    Each breakpoint uses twice as many tracks as visible columns and every
    card spans two, so the first card of a short last row can start half a
    card further in per missing card. Columns: 1 → 2 (sm) → 3 (lg) → 4 (xl). */
 .centered-card-grid {
   display: grid;
-  gap: 1.5rem;
+  gap: 1rem;
   grid-auto-rows: 1fr;
   grid-template-columns: minmax(0, 1fr);
 }

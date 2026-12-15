@@ -19,7 +19,7 @@ export default function Faq() {
         subtitle="Everything you need to know about VR's GATEWAY cards and profiles."
       />
 
-      <section className="bg-background px-4 py-16">
+      <section className="bg-background px-4 py-(--spacing-section)">
         <div className="mx-auto max-w-3xl">
           {isError ? (
             <p className="py-16 text-center text-muted-foreground">

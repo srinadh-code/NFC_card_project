@@ -16,7 +16,7 @@ interface ProductSelectionProps {
 /** The Order Card page's first screen: one card per published product. */
 export function ProductSelection({ products, currency = "INR", onSelect }: ProductSelectionProps) {
   return (
-    <div className="grid grid-cols-1 justify-center gap-6 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(0,520px))]">
+    <div className="grid grid-cols-1 justify-center gap-4 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(0,520px))]">
       {products.map((product) => {
         const image = galleryOf(product)[0]
         return (

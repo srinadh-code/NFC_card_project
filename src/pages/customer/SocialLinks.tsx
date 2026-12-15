@@ -312,7 +312,7 @@ export default function CustomerSocialLinks() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-border bg-muted/30 py-4 backdrop-blur-sm">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Social Links</h1>

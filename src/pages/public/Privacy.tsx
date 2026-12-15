@@ -31,11 +31,11 @@
 
 export default function Privacy() {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-16">
+    <div className="mx-auto max-w-3xl px-4 py-(--spacing-section)">
       <h1 className="text-3xl font-bold tracking-tight text-foreground">Privacy Policy</h1>
       <p className="mt-2 text-sm text-muted-foreground">Last updated: January 15, 2026</p>
 
-      <div className="mt-10 space-y-8">
+      <div className="mt-6 space-y-6">
         {SECTIONS.map((s) => (
           <section key={s.title}>
             <h2 className="text-lg font-semibold text-foreground">{s.title}</h2>

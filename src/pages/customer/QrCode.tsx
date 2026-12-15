@@ -137,7 +137,7 @@ export default function CustomerQrCode() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">QR Code</h1>
         <p className="text-sm text-muted-foreground">
@@ -147,7 +147,7 @@ export default function CustomerQrCode() {
 
       <ProfileTemplatesSection profile={profile} />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="rounded-2xl">
           <CardHeader>
             <CardTitle>Your Profile Link</CardTitle>

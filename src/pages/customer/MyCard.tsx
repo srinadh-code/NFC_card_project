@@ -210,7 +210,7 @@ export default function CustomerMyCard() {
 
   if (activeCard) {
     return (
-      <div className="mx-auto max-w-2xl space-y-6">
+      <div className="mx-auto max-w-2xl space-y-5">
         {ownedCards}
         <RepeatPurchasePermissions />
         <Alert variant="success" className="rounded-xl">
@@ -316,11 +316,11 @@ export default function CustomerMyCard() {
     const displayEmail = profile?.email ?? customer.email
 
     return (
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-5">
         {ownedCards}
         <RepeatPurchasePermissions />
         {/* Status banner */}
-        <div className="relative overflow-hidden rounded-[24px] bg-gradient-brand-br p-6 text-white shadow-glow-primary-lg sm:p-8">
+        <div className="relative overflow-hidden rounded-[24px] bg-gradient-brand-br p-6 text-white shadow-glow-primary-lg sm:p-6">
           <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-white/10 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-20 left-1/4 size-56 rounded-full bg-white/10 blur-3xl" />
           <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
@@ -415,7 +415,7 @@ export default function CustomerMyCard() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-5">
         {ownedCards}
         <RepeatPurchasePermissions />
       {processingOrder ? (

@@ -49,7 +49,7 @@ export default function AdminTransactions() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Transactions</h1>
         <p className="text-sm text-muted-foreground">{totalItems} total transactions</p>
@@ -151,7 +151,7 @@ export default function AdminTransactions() {
                   ))}
                   {transactions.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
                         No transactions found.
                       </TableCell>
                     </TableRow>

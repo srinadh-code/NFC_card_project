@@ -26,7 +26,7 @@ export default function AdminPurchasers() {
     placeholderData: keepPreviousData,
   })
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Purchasers</h1>
         <p className="text-sm text-muted-foreground">{data?.count ?? 0} purchases with successful payments</p>
@@ -37,7 +37,7 @@ export default function AdminPurchasers() {
           <Input aria-label="Search purchasers" placeholder="Search by order, name, email or phone..." className="pl-9" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} />
         </div>
         {isLoading ? <div className="space-y-2">{[1, 2, 3, 4].map((row) => <Skeleton key={row} className="h-12 w-full" />)}</div> : isError ? (
-          <div className="space-y-3 py-12 text-center">
+          <div className="space-y-3 py-8 text-center">
             <p className="text-sm text-muted-foreground">{error instanceof Error ? error.message : "Unable to load purchasers."}</p>
             <Button variant="outline" size="sm" onClick={() => refetch()}>Retry</Button>
           </div>

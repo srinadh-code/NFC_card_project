@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { publicWebsiteApi } from "@/lib/contentApi"
 import type { PublicGeneralSettings } from "@/types/content"
+import { DISABLED_SUPPORT } from "@/lib/support-contact"
 
 // Shown only while the query is loading or if the public settings API is
 // temporarily unreachable — see Navbar/Footer/Contact/public price+date
@@ -9,6 +10,7 @@ import type { PublicGeneralSettings } from "@/types/content"
 // source of truth whenever the request succeeds; this is purely a
 // resilience fallback, never a substitute for it.
 const FALLBACK_SETTINGS: PublicGeneralSettings = {
+  ...DISABLED_SUPPORT,
   site_name: "VR's GATEWAY",
   site_email: "vrsgateway@gmail.com",
   site_phone: "",
@@ -42,16 +44,21 @@ const FALLBACK_SETTINGS: PublicGeneralSettings = {
  * the fallback above while loading/on error) so consumers never need to
  * null-check individual fields.
  */
-export function usePublicSettings() {
-  const { data, isLoading, isError } = useQuery({
+export function usePublicSettings({ refetchInterval = false }: { refetchInterval?: number | false } = {}) {
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["settings", "public"],
     queryFn: publicWebsiteApi.getSettings,
     staleTime: 5 * 60_000,
+    refetchInterval,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   })
 
   return {
     settings: data ?? FALLBACK_SETTINGS,
     isLoading,
     isError,
+    refetch,
   }
 }

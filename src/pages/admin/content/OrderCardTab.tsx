@@ -250,7 +250,7 @@ function ProfileTemplatesSection() {
 
 export default function OrderCardTab() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <PageSettingsSection />
       <ProductsSection />
       <TrustBadgesSection />
