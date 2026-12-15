@@ -42,7 +42,7 @@ export function OrderMoreCards() {
     finally { setBusy(false) }
   }
   return <>
-    <Button variant="secondary" onClick={() => { setStep("type"); setOpen(true) }}><ShoppingCart />Order More Cards</Button>
+    <Button variant="secondary" className="bg-[#F79633] font-semibold text-[#010101] shadow-[0_2px_6px_#01010126] hover:bg-[#F47935]" onClick={() => { setStep("type"); setOpen(true) }}><ShoppingCart />Order More Cards</Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader><DialogTitle>{step === "quantity" ? "Purchase Additional NFC Cards" : "Order More Cards"}</DialogTitle>

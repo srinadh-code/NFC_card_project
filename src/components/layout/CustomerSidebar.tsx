@@ -83,7 +83,7 @@ export function CustomerSidebar({ onNavigate }: CustomerSidebarProps) {
           <NavLink
             to="/purchaser"
             onClick={onNavigate}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg bg-[#EAF5FC] px-3 py-2.5 text-sm font-semibold text-[#0C5E9E] shadow-[inset_3px_0_0_#F79633] transition-colors hover:bg-[#EAF5FC]/90"
           >
             <ShoppingBag className="size-4.5" />
             Switch to Purchaser Dashboard
