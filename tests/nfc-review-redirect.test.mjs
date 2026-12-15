@@ -4,6 +4,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { createServer } from "vite"
+import { reviewIdentifier, serveReviewRedirect } from "../server/review-redirect.ts"
 
 let vite, NfcRedirect
 const originals = new Map()
@@ -64,5 +65,33 @@ test("the existing public route opens the latest Maps destination without sendin
     assert.ok(url.endsWith(`/nfc/cards/${identifier}/`))
     assert.equal(options.headers.Authorization, undefined)
     assert.doesNotMatch(url, /source=qr/)
+  }
+})
+
+test("the signed public path forwards temporary HTTP redirects and safe unavailable responses", async () => {
+  const identifier = `REVIEW-CARD.${"A".repeat(43)}`
+  const url = new URL(`http://localhost:5173/nfc/${identifier}?source=qr`)
+  assert.equal(reviewIdentifier(url), identifier)
+  assert.equal(reviewIdentifier(new URL("http://localhost:5173/nfc/DIGITAL-CARD")), undefined)
+  const request = { method: "GET", headers: { "user-agent": "Android", authorization: "unused", cookie: "unused" } }
+  const destinations = ["https://www.google.com/maps?cid=12345", "https://www.google.com/maps?cid=67890", null]
+
+  for (const destination of destinations) {
+    const response = { headers: new Map(), setHeader(name, value) { this.headers.set(name, value) }, end(value) { this.body = value } }
+    globalThis.fetch = async (upstream, options) => {
+      const resolver = new URL(upstream)
+      assert.equal(resolver.pathname, `/api/nfc/cards/${identifier}/`)
+      assert.deepEqual(Object.fromEntries(resolver.searchParams), { redirect: "1", source: "qr" })
+      assert.equal(options.redirect, "manual")
+      assert.equal(options.headers["User-Agent"], "Android")
+      assert.equal(options.headers.Authorization, undefined)
+      return destination ? Response.redirect(destination, 302) : Response.json({ message: "This review card has not been configured." }, { status: 404 })
+    }
+
+    await serveReviewRedirect(request, response, "https://api.example.com/api", identifier, "qr")
+    assert.equal(response.headers.get("Cache-Control"), "no-store")
+    assert.equal(response.statusCode, destination ? 302 : 404)
+    assert.equal(response.headers.get("Location"), destination ?? undefined)
+    if (!destination) assert.equal(response.body, "This review card has not been configured.")
   }
 })

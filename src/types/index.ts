@@ -25,7 +25,7 @@ export type PurchaseConfiguration =
   | "INDIVIDUAL_REVIEW" | "SHARED_REVIEW" | "MIXED" | "LEGACY"
 export type OrderConfigurationTarget = { id: number; label: string } & (
   | { kind: "order" | "profile" }
-  | { kind: "review"; recipient_ids: number[]; inventory_group: string | null }
+  | { kind: "review"; recipient_ids: number[]; inventory_group: string | null; review_group_id?: number | null }
 )
 export type PaymentStatus = "Paid" | "Refunded" | "Failed" | "Pending"
 export type PaymentMethod = "UPI" | "Card" | "Net Banking" | "Razorpay" | "COD" | "Dummy / Test Payment"

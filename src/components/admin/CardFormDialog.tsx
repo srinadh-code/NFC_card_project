@@ -58,6 +58,7 @@ export function CardFormDialog({
   initialOrderId,
   profileId,
   recipientId,
+  reviewGroupId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -66,8 +67,9 @@ export function CardFormDialog({
   initialOrderId?: string
   profileId?: string
   recipientId?: string
+  reviewGroupId?: string
 }) {
-  const [formMode, setFormMode] = useState<"inventory" | "order">(initialOrderId || profileId ? "order" : "inventory")
+  const [formMode, setFormMode] = useState<"inventory" | "order">(initialOrderId || profileId || reviewGroupId ? "order" : "inventory")
   const [values, setValues] = useState<CardFormValues>(emptyValues())
   const [dragOverTarget, setDragOverTarget] = useState(false)
 
@@ -100,7 +102,7 @@ export function CardFormDialog({
         <DialogHeader>
           <DialogTitle>{card ? "Edit NFC Card" : "Add NFC Card"}</DialogTitle>
           <DialogDescription>
-            {card ? "Update this card's details." : "Register a new NFC card in inventory."}
+            {card ? "Update this card's details." : formMode === "order" ? "Assign physical NFC cards against a paid order." : "Register a new NFC card in inventory."}
           </DialogDescription>
         </DialogHeader>
 
@@ -109,7 +111,7 @@ export function CardFormDialog({
           <Button type="button" className="h-auto min-h-9 whitespace-normal px-2 py-2 text-xs sm:text-sm" variant={formMode === "order" ? "default" : "outline"} onClick={() => setFormMode("order")}>Assign Against Order</Button>
         </div>}
 
-        {!card && formMode === "order" ? <OrderCardAssignment initialOrderId={initialOrderId} profileId={profileId} recipientId={recipientId} /> : <>
+        {!card && formMode === "order" ? <OrderCardAssignment initialOrderId={initialOrderId} profileId={profileId} recipientId={recipientId} reviewGroupId={reviewGroupId} /> : <>
 
         <div className="grid max-h-[65vh] grid-cols-1 gap-4 overflow-y-auto px-1 py-1 sm:grid-cols-2">
           {card?.cardType === "Review" && card.customerId && card.status !== "Unassigned" && <div className="sm:col-span-2"><ReviewCardProgrammingLink url={card.programmingUrl} showQr={card.status === "Assigned" || card.status === "Active"} /></div>}

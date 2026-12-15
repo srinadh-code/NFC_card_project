@@ -26,7 +26,9 @@ import type {
 } from "@/types"
 import type { CheckoutRecipient, CheckoutCardType } from "@/lib/checkout-recipients"
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string) || "http://localhost:8000/api"
+import { DEFAULT_API_BASE_URL } from "./api-origin"
+
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string) || DEFAULT_API_BASE_URL
 
 // Admin and Customer are two entirely separate sessions — each portal gets
 // its own token pair under its own localStorage keys, so logging into one
@@ -1525,6 +1527,9 @@ export interface FulfilmentCard {
   card_type?: string
   configuration?: string
   review_group?: string | null
+  business_name?: string
+  review_unavailable?: string | null
+  can_confirm_programming?: boolean
   id: number
   uid: string
   serial_number: string
@@ -1535,8 +1540,8 @@ export interface FulfilmentCard {
   profile_id: number | null
   profile_url: string | null
   profile_path: string | null
-  order_id: number
-  order_number: string
+  order_id: number | null
+  order_number: string | null
 }
 
 export interface FulfilmentGroup {
@@ -1556,7 +1561,7 @@ export interface FulfilmentGroup {
   slots: {
     id: number; name: string; email: string; user_id: number | null
     profile_id: number | null; profile_url: string | null; profile_path: string | null
-    assignable: boolean; card: FulfilmentCard | null
+    review_group_id?: number | null; assignable: boolean; card: FulfilmentCard | null
   }[]
 }
 
@@ -1587,26 +1592,53 @@ export interface ProfileFulfilment {
 
 export type AdminManagedProfile = Profile & { fulfilment?: ProfileFulfilment }
 
+export interface AdminReviewGroup {
+  id: string
+  customer_name: string
+  recipient_name: string
+  recipient_email: string
+  account_status: "Active" | "Awaiting Activation" | "Disabled"
+  business_name: string
+  destination: string | null
+  configuration: "INDIVIDUAL" | "SHARED" | "LEGACY"
+  purchased: number | null
+  assigned: number
+  remaining: number | null
+  programmed: number
+  active: number
+  orders: { id: number; order_number: string; recipient_id: number | null; assignable: boolean }[]
+}
+
+export const adminReviewGroupApi = {
+  list: async ({ page, search }: { page: number; search: string }) => {
+    const qs = new URLSearchParams({ page: String(page), search })
+    const response = await rawRequest<AdminReviewGroup[]>(`/admin/profiles/review-groups/?${qs}`, { area: "admin" })
+    return { data: response.data ?? [], count: response.pagination?.count ?? 0, numPages: response.pagination?.num_pages ?? 1 }
+  },
+  detail: (id: string) => request<AdminReviewGroup & { cards: FulfilmentCard[] }>(`/admin/profiles/review-groups/${encodeURIComponent(id)}/`, { area: "admin" }),
+}
+
 export const purchaseConfigurationLabel = (value: string | undefined, cardType?: string, repeatSourceId?: number | null) =>
   repeatSourceId ? "Existing Profile / Additional Cards" : cardType?.toUpperCase() === "REVIEW"
     ? value === "SHARED" ? "Shared Business Review" : "Individual Review Cards"
     : value === "SHARED" ? "Shared Business Profile" : "Individual Profiles"
 
-export const fulfilmentConfiguration = (value: string, cardType?: string) => cardType?.toUpperCase() === "REVIEW" ? purchaseConfigurationLabel(value, cardType) : ({
+export const fulfilmentConfiguration = (value: string, cardType?: string) => cardType?.toUpperCase() === "REVIEW" ? value === "LEGACY" ? "Legacy Review" : purchaseConfigurationLabel(value, cardType) : ({
   INDIVIDUAL: "Individual", SHARED: "Shared Business", EXISTING: "Existing Profile / Additional Cards",
 }[value] ?? value)
 
 export const adminFulfilmentApi = {
-  orders: async (params: { page?: number; search?: string; profileId?: string }) => {
+  orders: async (params: { page?: number; search?: string; profileId?: string; reviewGroupId?: string }) => {
     const qs = new URLSearchParams()
     if (params.page) qs.set("page", String(params.page))
     if (params.search) qs.set("search", params.search)
     if (params.profileId) qs.set("profile_id", params.profileId)
+    if (params.reviewGroupId) qs.set("review_group_id", params.reviewGroupId)
     const response = await rawRequest<OrderFulfilment[]>(`/admin/cards/assignment-orders/?${qs}`, { area: "admin" })
     return { data: response.data ?? [], count: response.pagination?.count ?? 0, numPages: response.pagination?.num_pages ?? 1 }
   },
-  detail: (id: string | number) => request<OrderFulfilment>(`/admin/orders/${id}/fulfilment/`, { area: "admin" }),
-  assign: (id: string | number, body: { request_id: string; profile_id?: number; cards: {
+  detail: (id: string | number, reviewGroupId?: string) => request<OrderFulfilment>(`/admin/orders/${id}/fulfilment/${reviewGroupId ? `?${new URLSearchParams({ review_group_id: reviewGroupId })}` : ""}`, { area: "admin" }),
+  assign: (id: string | number, body: { request_id: string; profile_id?: number; review_group_id?: number; cards: {
     recipient_id: number; card_id?: number; new_card?: { uid?: string; serial_number?: string; color?: string; purchase_date?: string | null; notes?: string }
   }[] }) => request<OrderFulfilment>(`/admin/orders/${id}/fulfilment/`, { method: "POST", body, area: "admin" }),
   programming: (id: number, confirmed: boolean) => request<ApiAdminNfcCard>(`/admin/cards/${id}/programming/`, { method: "POST", body: { confirmed }, area: "admin" }),

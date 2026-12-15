@@ -2,6 +2,7 @@ import { ArrowUpRight, ChevronDown } from "lucide-react"
 import { Link } from "react-router-dom"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { PurchaseConfigurationBadge } from "@/components/admin/PurchaseConfigurationBadge"
+import { reviewGroupLink } from "@/components/admin/AdminReviewGroups"
 import type { Order, OrderConfigurationTarget, PurchaseConfiguration } from "@/types"
 
 const titles: Record<PurchaseConfiguration, string> = {
@@ -17,6 +18,7 @@ const actionClass = "cursor-pointer underline-offset-2 hover:underline hover:bri
 
 function destination(target: OrderConfigurationTarget) {
   if (target.kind === "profile") return `/admin/profiles?profile=${target.id}`
+  if (target.kind === "review" && target.review_group_id != null) return reviewGroupLink(target.review_group_id)
   if (target.kind === "review" && target.inventory_group) {
     return `/admin/cards?${new URLSearchParams({ view: "profiles", group: target.inventory_group })}`
   }

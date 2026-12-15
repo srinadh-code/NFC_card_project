@@ -13,24 +13,29 @@ import { adminFulfilmentApi, adminNfcApi, ApiError, fulfilmentConfiguration, CAR
 
 type Draft = { source: "new" | "inventory"; selected: boolean; uid: string; serial: string; cardId: string; color: string; date: string; notes: string }
 
-export function OrderCardAssignment({ initialOrderId = "", profileId, recipientId }: { initialOrderId?: string; profileId?: string; recipientId?: string }) {
+export function OrderCardAssignment({ initialOrderId = "", profileId, recipientId, reviewGroupId }: {
+  initialOrderId?: string; profileId?: string; recipientId?: string; reviewGroupId?: string
+}) {
   const client = useQueryClient()
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
   const [orderId, setOrderId] = useState(initialOrderId)
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
-  const orders = useQuery({ queryKey: ["admin-assignment-orders", page, search, profileId], queryFn: () => adminFulfilmentApi.orders({ page, search, profileId }) })
-  const detail = useQuery({ queryKey: ["admin-fulfilment", orderId], queryFn: () => adminFulfilmentApi.detail(orderId), enabled: Boolean(orderId) })
+  const scope = reviewGroupId ? [reviewGroupId] : []
+  const detailKey = ["admin-fulfilment", orderId, ...scope]
+  const orders = useQuery({ queryKey: ["admin-assignment-orders", page, search, profileId, ...scope], queryFn: () => adminFulfilmentApi.orders({ page, search, profileId, reviewGroupId }) })
+  const detail = useQuery({ queryKey: detailKey, queryFn: () => adminFulfilmentApi.detail(orderId, reviewGroupId), enabled: Boolean(orderId) })
   const order = detail.data
   const groups = order?.groups.filter((group) => !profileId || group.slots.some((slot) => String(slot.profile_id) === profileId)) ?? []
-  const draftFor = (slotId: number, group: FulfilmentGroup): Draft => drafts[slotId] ?? { source: "new", selected: !recipientId || String(slotId) === recipientId || group.configuration !== "INDIVIDUAL", uid: "", serial: "", cardId: "", color: group.color || "Black", date: "", notes: "" }
+  const draftFor = (slotId: number, group: FulfilmentGroup): Draft => drafts[slotId] ?? { source: "new", selected: !!reviewGroupId || !recipientId || String(slotId) === recipientId || group.configuration !== "INDIVIDUAL", uid: "", serial: "", cardId: "", color: group.color || "Black", date: "", notes: "" }
   const update = (id: number, group: FulfilmentGroup, patch: Partial<Draft>) => setDrafts((values) => ({ ...values, [id]: { ...draftFor(id, group), ...patch } }))
   const selected = groups.flatMap((group) => group.slots.filter((slot) => slot.assignable && (!profileId || String(slot.profile_id) === profileId) && draftFor(slot.id, group).selected).map((slot) => ({ slot, group, draft: draftFor(slot.id, group) })))
   const mutation = useMutation({
     mutationFn: () => adminFulfilmentApi.assign(orderId, {
       request_id: requestId,
       ...(profileId ? { profile_id: Number(profileId) } : {}),
+      ...(reviewGroupId ? { review_group_id: Number(reviewGroupId) } : {}),
       cards: selected.map(({ slot, draft }) => ({ recipient_id: slot.id,
         ...(draft.source === "inventory" ? { card_id: Number(draft.cardId) } : { new_card: {
           uid: draft.uid, serial_number: draft.serial, color: draft.color, purchase_date: draft.date || null, notes: draft.notes,
@@ -38,7 +43,7 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
       })),
     }),
     onSuccess: (data) => {
-      client.setQueryData(["admin-fulfilment", orderId], { ...data, eligible: true })
+      client.setQueryData(detailKey, { ...data, eligible: true })
       void client.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith("admin-") || query.queryKey[0] === "customer-picker" })
       setDrafts({})
       setRequestId(crypto.randomUUID())
@@ -53,6 +58,7 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
       <Label htmlFor="assignment-search">Find a paid order</Label>
       <Input id="assignment-search" placeholder="Search order, purchaser, product or recipient..." value={search} disabled={mutation.isPending} onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
       {profileId && <p className="text-xs text-muted-foreground">Showing orders for profile #{profileId}.</p>}
+      {reviewGroupId && <p className="text-xs text-muted-foreground">Showing orders for Review group #{reviewGroupId}.</p>}
       {orders.isPending ? <p role="status">Loading eligible orders…</p> : orders.isError ? <div role="alert"><p>Could not load orders.</p><Button type="button" variant="outline" onClick={() => orders.refetch()}>Retry</Button></div> : <>
         <Select value={orderId} disabled={mutation.isPending} onValueChange={(value) => { setOrderId(value); setDrafts({}); setRequestId(crypto.randomUUID()) }}>
           <SelectTrigger className="w-full" aria-label="Select order"><SelectValue placeholder="Select an eligible order" /></SelectTrigger>
@@ -65,7 +71,7 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
         {(orders.data?.numPages ?? 1) > 1 && <TablePagination page={page} totalPages={orders.data!.numPages} onPageChange={setPage} totalItems={orders.data!.count} pageSize={10} />}
       </>}
     </div>
-    {orderId && (detail.isPending ? <p role="status">Loading order fulfilment…</p> : detail.isError ? <div role="alert"><p>Could not load this order.</p><Button type="button" variant="outline" onClick={() => detail.refetch()}>Retry</Button></div> : order && <>
+    {orderId && (detail.isPending ? <p role="status">Loading order fulfilment…</p> : detail.isError ? <div role="alert"><p>{detail.error instanceof ApiError ? detail.error.message : "Could not load this order."}</p><Button type="button" variant="outline" onClick={() => detail.refetch()}>Retry</Button></div> : order && <>
       <div className="rounded-xl border bg-primary/5 p-4 text-sm">
         <p className="font-semibold">{order.order_number} · {order.purchaser}</p>
         <p className="text-muted-foreground">{new Date(order.placed_at).toLocaleDateString()} · Payment: {order.payment_status} · {order.status.replaceAll("_", " ")}</p>

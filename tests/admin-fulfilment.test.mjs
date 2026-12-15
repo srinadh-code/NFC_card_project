@@ -46,8 +46,9 @@ function order(groups, id = 7) {
 
 function render(data, props = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  client.setQueryData(['admin-assignment-orders', 1, '', props.profileId], { data: [data], count: 1, numPages: 1 })
-  client.setQueryData(['admin-fulfilment', String(data.id)], data)
+  const scope = props.reviewGroupId ? [props.reviewGroupId] : []
+  client.setQueryData(['admin-assignment-orders', 1, '', props.profileId, ...scope], { data: [data], count: 1, numPages: 1 })
+  client.setQueryData(['admin-fulfilment', String(data.id), ...scope], data)
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Assignment, { initialOrderId: String(data.id), ...props })))
   } finally { client.clear() }
@@ -119,4 +120,25 @@ test('order selector uses searchable paginated paid-order endpoint with target p
   assert.equal(parsed.searchParams.get('search'), 'ABC Technologies')
   assert.equal(parsed.searchParams.get('profile_id'), '200')
   assert.deepEqual(result.data, [])
+})
+
+test('Review context displays the scoped group and holds testing until its card can redirect', async () => {
+  const review = { ...group('SHARED', 3), card_type: 'REVIEW', digital_profiles: 0, review_destinations: 1, assigned: 1, remaining: 2 }
+  review.slots[0].assignable = false
+  review.slots[0].card = { id: 50, uid: 'REVIEW-50', serial_number: 'REVIEW-SN50', status: 'ASSIGNED', card_type: 'REVIEW', configuration: 'SHARED', business_name: 'Restaurant', review_group: '1', order_id: 7, order_number: 'ORDER-7', recipient_name: 'Company Manager', review_unavailable: 'This review card is not active.', can_confirm_programming: false, programming_url: 'https://cards.example.com/nfc/SIGNED' }
+  const html = render(order([review]), { reviewGroupId: '1', recipientId: '1' })
+  assert.match(html, /Showing orders for Review group #1/)
+  assert.match(html, /Review group #1/)
+  assert.match(html, /Restaurant/)
+  assert.match(html, /Add &amp; Assign 2 Cards/)
+  assert.match(html, /Open Programming URL/)
+  assert.match(html, /<button[^>]*disabled[^>]*>Mark Programmed and Tested/)
+  const calls = []
+  globalThis.fetch = async (url, options) => { calls.push([new URL(url), options]); return Response.json({ success: true, data: [] }) }
+  await api.orders({ reviewGroupId: '1' })
+  await api.detail(7, '1')
+  await api.assign(7, { request_id: 'ed25e2e8-efde-450a-b539-5f54e0e943a1', review_group_id: 1, cards: [{ recipient_id: 2, card_id: 50 }] })
+  assert.equal(calls[0][0].searchParams.get('review_group_id'), '1')
+  assert.equal(calls[1][0].searchParams.get('review_group_id'), '1')
+  assert.equal(JSON.parse(calls[2][1].body).review_group_id, 1)
 })
