@@ -48,9 +48,9 @@ export function BulkRecipientFields({
         </h2>
         <span className="text-xs text-muted-foreground">{recipients.reduce((total, r) => total + (r.quantity ?? 1), 0)} physical cards · {count} recipient accounts · {recipients.filter((r) => r.card_type !== "REVIEW").length} digital profiles</span>
       </div>
-      <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-100">
+      <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-100">
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <p>Important: Please double-check the recipient&apos;s full name, email address and phone number before continuing. These details allocate each product to its owner. Digital profile and Google Review cards have separate allocations.</p>
+        <p><strong>Important:</strong> Verify the recipient&apos;s name, email and phone number. These details determine card ownership.</p>
       </div>
       <p className="mt-2 text-sm text-muted-foreground">Enter the full name, email and phone number of the person who will use each card, including when buying for yourself.</p>
       <div className="mt-4 space-y-4">

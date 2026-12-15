@@ -256,10 +256,6 @@ export function GuestCheckout() {
     deliveryDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
 
-  function scrollToOrderSummary() {
-    orderSummaryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }
-
   const location = pinOk ? pinLookup.data : undefined
 
   // Once a full PIN is typed, fill an empty State/District from India Post —
@@ -339,7 +335,20 @@ export function GuestCheckout() {
     return found
   }
 
+  const paymentAttemptRef = useRef(false)
+
   async function handlePay(e?: FormEvent) {
+    e?.preventDefault()
+    if (paymentAttemptRef.current || paying) return
+    paymentAttemptRef.current = true
+    try {
+      await handlePayAttempt()
+    } finally {
+      paymentAttemptRef.current = false
+    }
+  }
+
+  async function handlePayAttempt(e?: FormEvent) {
     e?.preventDefault()
     setPayError(null)
     const validatedRecipients = validateBulkRecipients()
@@ -347,39 +356,6 @@ export function GuestCheckout() {
       recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
       return
     }
-    if (checkoutStep === "summary") {
-      setCheckoutStep("address")
-      scrollToDeliveryDetails()
-      return
-    }
-    if (checkoutStep === "address") {
-      if (!isFresh(contact)) {
-        clearVerification()
-        navigate("/checkout/verify?redirect=%2Fcheckout", { replace: true })
-        return
-      }
-      if (!emailReady || !verifiedEmail) {
-        setPayError("Please verify your email address — your order confirmation is sent there.")
-        purchaserDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-        return
-      }
-      if (lines.length === 0) {
-        toast.error("Your cart is empty.")
-        return
-      }
-
-      const found = validate()
-      setErrors(found)
-      if (Object.keys(found).length > 0) {
-        toast.error("Please fix the highlighted fields.")
-        scrollToDeliveryDetails()
-        return
-      }
-      setCheckoutStep("confirmation")
-      scrollToOrderSummary()
-      return
-    }
-
     if (!isFresh(contact)) {
       clearVerification()
       navigate("/checkout/verify?redirect=%2Fcheckout", { replace: true })
@@ -396,10 +372,13 @@ export function GuestCheckout() {
     const found = validate()
     setErrors(found)
     if (Object.keys(found).length > 0) {
+      setCheckoutStep("address")
+      scrollToDeliveryDetails()
       toast.error("Please fix the highlighted fields.")
       return
     }
 
+    setCheckoutStep("confirmation")
     const payload: GuestCheckoutInput = {
       contact: {
         full_name: fullName.trim(),
@@ -463,6 +442,10 @@ export function GuestCheckout() {
           if (msg) fieldErrors[key] = msg
         }
         setErrors(fieldErrors)
+        if (Object.keys(addressErrors).length > 0 || Object.keys(EMPTY_ADDRESS).some(key => fieldErrors[key as keyof Errors])) {
+          setCheckoutStep("address")
+          scrollToDeliveryDetails()
+        }
         if (err.errors?.recipients) {
           setCheckoutStep("summary")
           recipientEmailAvailability.retry()

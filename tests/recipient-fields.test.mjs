@@ -108,7 +108,7 @@ test("field validation errors are visible on the correct recipient", () => {
 
 test("recipient warning and not-checked email state are shown", () => {
   const html = render(1)
-  assert.ok(html.includes("Important: Please double-check the recipient&#x27;s full name, email address and phone number before continuing. These details allocate each product to its owner. Digital profile and Google Review cards have separate allocations."))
+  assert.ok(html.includes("<strong>Important:</strong> Verify the recipient&#x27;s name, email and phone number. These details determine card ownership."))
   assert.ok(html.includes("bg-blue-50"))
   assert.ok(html.includes("Email availability not checked yet."))
   assert.ok(!html.includes("Email not verified"))

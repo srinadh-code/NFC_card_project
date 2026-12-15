@@ -11,6 +11,7 @@ import { AddressFormDialog } from "@/components/customer/AddressFormDialog"
 import { PinnedLocationLink } from "@/components/customer/PinnedLocationLink"
 import { associateRecipientProducts, recipientErrorsAfterChange, validateRecipients, resizeRecipients, validCardQuantity, type CheckoutRecipient, type RecipientErrors } from "@/lib/checkout-recipients"
 import { useCheckoutVerificationStore } from "@/store/checkout-verification-store"
+import { addressVerificationKey, ADDRESS_VERIFICATION_TTL } from "@/lib/address-verification"
 import { BulkRecipientFields } from "@/components/checkout/BulkRecipientFields"
 import { useRecipientEmailAvailability } from "@/hooks/useRecipientEmailAvailability"
 import { OffersSection } from "@/components/checkout/OffersSection"
@@ -97,6 +98,8 @@ export default function Checkout() {
   const [purchaserContact, setPurchaserContact] = useState({ full_name: customer?.name ?? "", phone: customer?.phone ?? "" })
   const [purchaserErrors, setPurchaserErrors] = useState<RecipientErrors>({})
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null)
+  const submitLock = useRef(false)
+  const [checkingAddress, setCheckingAddress] = useState(false)
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [checkoutStep, setCheckoutStep] = useState<"summary" | "address" | "confirmation">("summary")
@@ -143,23 +146,20 @@ export default function Checkout() {
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId) ?? null
 
   // The only source of "verified" on this page: the backend re-checks the
-  // selected address's PIN code against India Post every time it changes
-  // (customer_addresses CustomerAddressVerifyView). Order creation repeats
-  // the same check server-side, so this only gates the button/message.
+  // full address through CustomerAddressVerifyView. Successful results are
+  // reused for five minutes; checkout still validates independently on the server.
   const verificationQuery = useQuery({
-    queryKey: [
-      "address-verification",
-      selectedAddress?.id,
-      selectedAddress?.pincode,
-      selectedAddress?.city,
-      selectedAddress?.district,
-      selectedAddress?.state,
-    ],
+    queryKey: addressVerificationKey(selectedAddress),
     queryFn: () => customerAddressApi.verify(selectedAddress!.id),
     enabled: Boolean(selectedAddress),
-    staleTime: 5 * 60 * 1000,
+    staleTime: ADDRESS_VERIFICATION_TTL,
     retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
+  const currentAddressKey = JSON.stringify(addressVerificationKey(selectedAddress))
+  const currentAddressKeyRef = useRef(currentAddressKey)
+  currentAddressKeyRef.current = currentAddressKey
   const verification = verificationQuery.data
   const addressVerified = Boolean(selectedAddress) && verification?.verified === true && !verificationQuery.isFetching
 
@@ -281,6 +281,8 @@ export default function Checkout() {
         if (err instanceof ApiError && err.errors.recipients) returnToRecipientDetails()
       }
       if (err instanceof ApiError && err.errors.address_id) {
+        setCheckoutStep("address")
+        detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
         queryClient.invalidateQueries({ queryKey: ["address-verification"] })
       }
     } finally {
@@ -329,11 +331,16 @@ export default function Checkout() {
   // Razorpay when configured; otherwise the temporary test payment where the
   // backend allows it; otherwise the pay-on-confirmation order below.
   const onlinePayment = Boolean(paymentConfig.data?.enabled || paymentConfig.data?.dummy_enabled)
-  const busy = placeOrderMutation.isPending || paying
+  const busy = placeOrderMutation.isPending || paying || checkingAddress
 
   function handleAddressSaved(address: CustomerAddress) {
+    // Replace the saved row before reloading the list. Never refetch verification
+    // against the old address while its replacement is still loading.
+    queryClient.setQueryData<CustomerAddress[]>(["customer-addresses"], old =>
+      old?.some(item => item.id === address.id)
+        ? old.map(item => item.id === address.id ? address : item)
+        : [...(old ?? []), address])
     queryClient.invalidateQueries({ queryKey: ["customer-addresses"] })
-    queryClient.invalidateQueries({ queryKey: ["address-verification"] })
     setSelectedAddressId(address.id)
     setSelectorOpen(false)
     markDetailsChanged()
@@ -345,7 +352,7 @@ export default function Checkout() {
     markDetailsChanged()
   }
 
-  function validateCheckoutDetails(recipients: CheckoutRecipient[]) {
+  function validateCheckoutDetails(recipients: CheckoutRecipient[], verified = addressVerified) {
     if (lines.length === 0) {
       toast.error("Your cart is empty.")
       return null
@@ -354,7 +361,7 @@ export default function Checkout() {
       toast.error("Please select or add a delivery address.")
       return null
     }
-    if (!addressVerified) {
+    if (!verified) {
       toast.error("Please correct your delivery address before placing the order.")
       return null
     }
@@ -376,57 +383,73 @@ export default function Checkout() {
     return { purchaser, recipients, address: selectedAddress }
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy || cartLoading || !validQuantity) return
-    const recipients = validateBulkRecipients()
-    if (recipients === null) {
-      recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-      return
-    }
-    if (onlinePayment && checkoutStep === "summary") {
+    if (submitLock.current || busy || cartLoading || !validQuantity) return
+    submitLock.current = true
+    try {
+      const recipients = validateBulkRecipients()
+      if (recipients === null) {
+        recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+        return
+      }
+      if (!selectedAddress) {
+        setCheckoutStep("address")
+        detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+        toast.error("Please select or add a delivery address.")
+        return
+      }
+      const key = currentAddressKey
+      const cached = queryClient.getQueryState(addressVerificationKey(selectedAddress))
+      if (!cached?.dataUpdatedAt || Date.now() - cached.dataUpdatedAt >= ADDRESS_VERIFICATION_TTL || verificationQuery.isFetching) setCheckingAddress(true)
+      const checked = await queryClient.fetchQuery({
+        queryKey: addressVerificationKey(selectedAddress),
+        queryFn: () => customerAddressApi.verify(selectedAddress.id),
+        staleTime: ADDRESS_VERIFICATION_TTL,
+        retry: false,
+      })
+      if (currentAddressKeyRef.current !== key) return
+      const validation = validateCheckoutDetails(recipients, checked.verified)
+      if (!validation) {
+        setCheckoutStep("address")
+        detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+        return
+      }
+
+      const { purchaser, recipients: bulkValidation, address } = validation
+      if (onlinePayment) {
+        setCheckoutStep("confirmation")
+        await payOnline(Number(address.id), bulkValidation, purchaser)
+        return
+      }
+
+      await placeOrderMutation.mutateAsync({
+        idempotency_key: idempotencyKey,
+        purchaser_contact: purchaser,
+        items: validLines.map((l) => ({
+          product_id: l.productId,
+          name: l.name,
+          card_type: l.cardType.toUpperCase(),
+          color: l.color.name,
+          qty: l.qty,
+          price: l.price,
+        })),
+        recipients: bulkValidation.length ? bulkValidation : undefined,
+        shipping: 0,
+        // No payment gateway is wired up yet (see the note below the billing
+        // form) — orders are placed as Cash on Delivery / pay-on-confirmation
+        // until one exists, so there's nothing for the customer to pick here.
+        payment_method: "COD",
+        address_id: Number(address.id),
+      })
+    } catch (err) {
       setCheckoutStep("address")
       detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-      return
+      toast.error(err instanceof Error ? err.message : "Couldn't verify the delivery address. Please try again.")
+    } finally {
+      submitLock.current = false
+      setCheckingAddress(false)
     }
-
-    const validation = validateCheckoutDetails(recipients)
-    if (!validation) {
-      if (onlinePayment && checkoutStep !== "summary") detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-      return
-    }
-
-    const { purchaser, recipients: bulkValidation, address } = validation
-    if (onlinePayment && checkoutStep === "address") {
-      setCheckoutStep("confirmation")
-      orderSummaryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-      return
-    }
-
-    if (onlinePayment) {
-      payOnline(Number(address.id), bulkValidation, purchaser)
-      return
-    }
-
-    placeOrderMutation.mutate({
-      idempotency_key: idempotencyKey,
-      purchaser_contact: purchaser,
-      items: validLines.map((l) => ({
-        product_id: l.productId,
-        name: l.name,
-        card_type: l.cardType.toUpperCase(),
-        color: l.color.name,
-        qty: l.qty,
-        price: l.price,
-      })),
-      recipients: bulkValidation.length ? bulkValidation : undefined,
-      shipping: 0,
-      // No payment gateway is wired up yet (see the note below the billing
-      // form) — orders are placed as Cash on Delivery / pay-on-confirmation
-      // until one exists, so there's nothing for the customer to pick here.
-      payment_method: "COD",
-      address_id: Number(address.id),
-    })
   }
 
   return (

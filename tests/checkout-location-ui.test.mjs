@@ -29,7 +29,7 @@ before(async () => {
         if (id === "\0location-test-router") return "export const Link=()=>null;export const Navigate=()=>null;export const useNavigate=()=>()=>{throw Error('Unexpected navigation')};"
         if (id === "\0location-test-query") return "export const useQuery=({queryKey})=>({data:queryKey[0]==='payments-config'?{enabled:true,dummy_enabled:false}:undefined,isLoading:false,isFetching:false,isError:false});export const useQueryClient=()=>({fetchQuery:()=>Promise.reject(Error('No PIN provider in location fixture')),invalidateQueries(){}});"
         if (id === "\0location-test-toast") return "export const toast={success:(m)=>globalThis.__locationToast('success',m),error:(m)=>globalThis.__locationToast('error',m)};"
-        if (id === "\0location-test-cart") return "export const useCart=()=>({lines:[],clearCart(){throw Error('Unexpected cart mutation')}});"
+        if (id === "\0location-test-cart") return "export const useCart=()=>({lines:globalThis.__locationLines ?? [],clearCart(){throw Error('Unexpected cart mutation')}});"
         if (id === "\0location-test-settings") return "export const usePublicSettings=()=>({settings:{currency:'INR',site_name:'Fixture'}});"
         if (id === "\0location-test-availability") return "export const useRecipientEmailAvailability=()=>({statuses:[],allAvailable:true,retry(){}});"
         if (id === "\0location-test-verification") return "export const isFresh=()=>true;export const useCheckoutVerificationStore=()=>globalThis.__locationVerification;"
@@ -54,6 +54,7 @@ before(async () => {
 })
 
 beforeEach(() => {
+  globalThis.__locationLines = []
   toasts.length = 0
   globalThis.__locationToast = (tone, message) => toasts.push({ tone, message })
   globalThis.__locationVerification = {
@@ -67,11 +68,72 @@ beforeEach(() => {
 
 afterEach(() => { for (const ui of harnesses) ui.dispose(); harnesses.clear() })
 after(async () => {
+  delete globalThis.__locationLines
   await vite?.close()
   globalThis.fetch = originalFetch
   if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor)
   else delete globalThis.navigator
   delete globalThis.__locationHooks; delete globalThis.__locationToast; delete globalThis.__locationVerification
+})
+
+function readyToPay() {
+  globalThis.__locationLines = [{ productId: "PRD-NEXORA-CUSTOM", qty: 1, price: 999, cardType: "Custom", name: "NFC Card", color: { name: "Black", hex: "#000" } }]
+  globalThis.__locationVerification.recipients = [{ full_name: "Card Owner", email: "card@example.com", phone: "9876543210" }]
+  const ui = guest()
+  for (const [id, value] of [["g-name", "Purchaser Name"], ["g-phone", "9876543210"], ["g-delivery-phone", "9876543211"], ["g-line1", "12 Main Road"], ["g-city", "Hyderabad"], ["g-district", "Hyderabad"], ["g-pincode", "500001"]]) ui.change(id, value)
+  ui.state().props.onValueChange("Telangana"); ui.render()
+  return ui
+}
+
+test("server address rejection appears at the address field and permits a corrected retry", async () => {
+  const ui = readyToPay(), original = api.paymentsApi.createGuestCheckout
+  let calls = 0
+  api.paymentsApi.createGuestCheckout = async () => {
+    calls++
+    throw new api.ApiError("Please correct your address", 400, { pincode: ["PIN does not match your address"] })
+  }
+  try {
+    await ui.find(node => node.type === "form").props.onSubmit({ preventDefault() {} }); ui.render()
+    assert.equal(calls, 1)
+    assert.ok(ui.find(node => node.props.id === "g-pincode" && node.props.error === "PIN does not match your address"))
+    ui.change("g-line1", "14 Main Road")
+    await ui.find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+    assert.equal(calls, 2)
+  } finally { api.paymentsApi.createGuestCheckout = original }
+})
+
+test("one Pay Now submit with valid details starts checkout immediately and rapid submits share the attempt", async () => {
+  const ui = readyToPay(), pending = deferred(), original = api.paymentsApi.createGuestCheckout
+  let calls = 0
+  api.paymentsApi.createGuestCheckout = async payload => {
+    calls++
+    assert.equal(payload.address.pincode, "500001")
+    await pending.promise
+    throw new Error("Offline payment fixture")
+  }
+  try {
+    const submit = ui.find(node => node.type === "form").props.onSubmit
+    const first = submit({ preventDefault() {} })
+    assert.equal(calls, 1)
+    await submit({ preventDefault() {} })
+    assert.equal(calls, 1)
+    pending.resolve(); await first
+  } finally { pending.resolve(); api.paymentsApi.createGuestCheckout = original }
+})
+
+test("invalid address blocks checkout and correcting it permits the next single Pay Now submit", async () => {
+  const ui = readyToPay(), original = api.paymentsApi.createGuestCheckout
+  let calls = 0
+  api.paymentsApi.createGuestCheckout = async () => { calls++; throw new Error("Offline payment fixture") }
+  try {
+    ui.change("g-pincode", "123")
+    await ui.find(node => node.type === "form").props.onSubmit({ preventDefault() {} }); ui.render()
+    assert.equal(calls, 0)
+    assert.ok(toasts.some(toast => /highlighted fields/.test(toast.message)))
+    ui.change("g-pincode", "500001")
+    await ui.find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+    assert.equal(calls, 1)
+  } finally { api.paymentsApi.createGuestCheckout = original }
 })
 
 function geolocation(result) {
