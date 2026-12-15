@@ -1,22 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link } from "react-router-dom"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Copy, Download, ExternalLink, Loader2, Printer, Share2, Star, Zap } from "lucide-react"
+import { Copy, Download, Loader2, Printer, Share2, Star } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ErrorState } from "@/components/customer/ErrorState"
-import { StatusBadge } from "@/components/admin/StatusBadge"
 import { downloadQrPng, downloadQrSvg, downloadQrPdf, getQrPngDataUrl, shareOrCopyLink } from "@/components/customer/qr-utils"
-import { googleReviewApi, nfcApi, ApiError, fieldErrorMessage, type GoogleReviewWorkspace } from "@/lib/api"
+import { googleReviewApi, ApiError, fieldErrorMessage, type GoogleReviewWorkspace } from "@/lib/api"
 import { googleReviewKey, useGoogleReview } from "@/hooks/useGoogleReview"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import { populateQrPrintDocument } from "@/lib/qr-print"
 import { safeNfcDestination } from "@/lib/nfc-destination"
 import { CopyLink } from "@/components/common/CopyLink"
-import { ReviewCardProgrammingLink } from "@/components/common/ReviewCardProgrammingLink"
 import { safeProgrammingUrl } from "@/lib/programming-url"
 
 function message(error: unknown) {
@@ -51,15 +49,6 @@ function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace:
       setBusinessName(updated.business_name)
       setReviewUrl(updated.google_review_url)
       toast.success("Business settings saved.")
-    },
-    onError: (error) => toast.error(message(error)),
-  })
-  const activate = useMutation({
-    mutationFn: (id: string) => nfcApi.activateAssigned(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: googleReviewKey(customer?.id) })
-      void queryClient.invalidateQueries({ queryKey: ["nfc-cards-mine"] })
-      toast.success("Google Review card activated.")
     },
     onError: (error) => toast.error(message(error)),
   })
@@ -133,10 +122,6 @@ function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace:
         </> : <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">{!workspace.configured ? "Save your business name and Google Maps destination to configure your card." : workspace.cards.length === 0 ? "Your NFC link and QR code will appear automatically after a physical Google Review card is assigned." : workspace.cards.some((card) => card.status === "ACTIVE" || card.status === "ASSIGNED") ? "The public NFC link is unavailable. Contact support before programming this card." : "Your review card is unavailable. Contact support to restore access."}</p>}
       </CardContent></Card>
     </div>
-    <Card><CardHeader><CardTitle>Google Review NFC cards</CardTitle></CardHeader><CardContent className="space-y-3">
-      {workspace.cards.length === 0 ? <p className="text-sm text-muted-foreground">Your paid review allocation is ready. Your physical card has not been assigned yet.</p> : workspace.cards.map((card) => <div key={card.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><div><p className="font-semibold">Google Review Card</p><p className="font-mono text-xs text-muted-foreground">{card.serial_number} · {card.uid}</p></div><StatusBadge status={card.status.toLowerCase().replace(/^./, (letter) => letter.toUpperCase())} />{card.status === "ASSIGNED" && <Button size="sm" disabled={activate.isPending} onClick={() => activate.mutate(String(card.id))}><Zap />{activate.isPending ? "Activating…" : "Activate card"}</Button>}<div className="w-full">{card.status !== "UNASSIGNED" && <ReviewCardProgrammingLink url={card.programming_url} showQr={workspace.configured && (card.status === "ACTIVE" || card.status === "ASSIGNED")} />}</div></div>)}
-      {ready && programmingUrl && <a href={programmingUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-primary hover:underline"><ExternalLink className="size-4" />Open review card</a>}
-    </CardContent></Card>
   </div>
 }
 

@@ -1749,7 +1749,7 @@ interface ApiAdminCustomerListItem {
   recipient_allocation_count?: number
   activated_card_count?: number
   activation_status?: "PENDING" | "ACTIVATED"
-  profile_status?: "ACTIVE" | "SUSPENDED"
+  profile_status?: "ACTIVE" | "SUSPENDED" | null
 }
 
 interface ApiNfcCardMini {
@@ -1768,7 +1768,6 @@ interface ApiAdminCustomerDetail extends ApiAdminCustomerListItem {
   website: string
   address: string
   bio: string
-  profile_status: "ACTIVE" | "SUSPENDED"
   social_links: ApiSocialLink[]
   cards: ApiNfcCardMini[]
 }
@@ -1789,14 +1788,13 @@ export interface AdminCustomerListItem {
   recipientAllocationCount: number
   activatedCardCount: number
   activationStatus: "Pending" | "Activated"
-  profileStatus: "Active" | "Suspended"
+  profileStatus: "Active" | "Suspended" | "Not applicable"
 }
 
 export interface AdminCustomerDetail extends AdminCustomerListItem {
   website: string
   address: string
   bio: string
-  profileStatus: "Active" | "Suspended"
   socialLinks: SocialLink[]
   cards: NfcCard[]
 }
@@ -1818,7 +1816,7 @@ function toFrontendCustomerListItem(c: ApiAdminCustomerListItem): AdminCustomerL
     recipientAllocationCount: c.recipient_allocation_count ?? 0,
     activatedCardCount: c.activated_card_count ?? 0,
     activationStatus: c.activation_status === "PENDING" ? "Pending" : "Activated",
-    profileStatus: c.profile_status === "SUSPENDED" ? "Suspended" : "Active",
+    profileStatus: c.profile_status === null ? "Not applicable" : c.profile_status === "SUSPENDED" ? "Suspended" : "Active",
   }
 }
 
@@ -1874,7 +1872,6 @@ export const adminCustomerApi = {
       website: c.website,
       address: c.address,
       bio: c.bio,
-      profileStatus: c.profile_status === "ACTIVE" ? "Active" : "Suspended",
       socialLinks: c.social_links
         .slice()
         .sort((a, b) => a.display_order - b.display_order)

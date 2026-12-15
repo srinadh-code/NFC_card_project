@@ -110,9 +110,10 @@ test("review-only workspace shows real settings, pending physical assignment and
   const html = render(GoogleReview, workspace())
   assert.match(html, /Real Business/)
   assert.match(html, /Google Maps business location URL/)
-  assert.match(html, /physical card has not been assigned/)
+  assert.match(html, /NFC link and QR code will appear automatically after a physical Google Review card is assigned/)
   assert.match(html, /NFC taps/)
   assert.match(html, /QR scans/)
+  assert.match(html, /Total opens/)
   assert.match(html, /do not measure submitted Google reviews/)
   assert.doesNotMatch(html, />PNG</)
   assert.doesNotMatch(html, /Profile Templates|Google Review Card Active/)
@@ -145,7 +146,7 @@ test("QR actions require a saved destination and actual assigned card public URL
   const programming = "https://cards.example/nfc/REVIEW-UID"
   const links = { scan_url: programming, qr_url: `${programming}?source=qr` }
   const assigned = render(GoogleReview, workspace({ ...links, cards: [card({ programming_url: programming })] }))
-  assert.match(assigned, /Activate card/)
+  assert.doesNotMatch(assigned, /Activate card/)
   assert.match(assigned, />PNG</)
   assert.match(assigned, /Activate this assigned card before customers scan/)
   const active = render(GoogleReview, workspace({ ...links, cards: [card({ status: "ACTIVE", programming_url: programming })] }))
@@ -302,8 +303,8 @@ test("saving and editing Maps business settings refreshes the saved destination 
     assert.ok(html.includes(`value="${name}"`))
     assert.ok(html.includes(`href="${saved}"`))
     assert.match(html, /Saved Google Maps destination/)
-    assert.match(html, /Your Google Review NFC Link/)
-    assert.ok(html.includes(`value="${stable}"`))
+    assert.match(html, /Review QR code/)
+    assert.ok(html.includes(`>${stable}<`))
     assert.match(html, /Business settings saved/)
     assert.doesNotMatch(html, /\?source=qr/)
     assert.equal(client.getQueryData(["google-review", "7"]).cards[0].programming_url, stable)
@@ -314,21 +315,23 @@ test("saving and editing Maps business settings refreshes the saved destination 
   ])
 })
 
-test("customer and admin show the same read-only public NFC link with copy, open and exact-URL QR actions", () => {
+test("customer keeps the main QR code while admin retains the full NFC programming interface", () => {
   const stable = "https://nfc-card-project-peach.vercel.app/nfc/rv_unguessable-public-card-token"
   const customer = render(GoogleReview, workspace({ cards: [card({ programming_url: stable })], scan_url: stable, qr_url: stable }))
   const admin = render(() => createElement(CardFormDialog, { open: true, onOpenChange() {}, onSubmit() {}, card: {
     id: "61", uid: "REVIEW-UID", serialNumber: "SERIAL", cardType: "Review", color: "White", customerId: "7", customerName: "Owner", status: "Assigned", assignedOn: null, activatedOn: null, purchaseDate: "", programmingUrl: stable,
   } }))
-  for (const html of [customer, admin]) {
-    assert.match(html, /Your Google Review NFC Link/)
-    assert.ok(html.includes(`value="${stable}"`))
-    assert.ok(html.includes(`href="${stable}"`))
-    assert.match(html, /Copy NFC URL/)
-    assert.match(html, /Open\/Test NFC URL/)
-    assert.match(html, /Download NFC QR/)
-    assert.doesNotMatch(html, /\?source=qr/)
-  }
+  assert.ok(customer.includes(`>${stable}<`))
+  for (const action of ["PNG", "SVG", "PDF", "Print", "Copy", "Share"]) assert.match(customer, new RegExp(`>${action}</button>`))
+  assert.doesNotMatch(customer, /Google Review NFC cards|Your Google Review NFC Link|Copy NFC URL|Open\/Test NFC URL|MyNFC|Download NFC QR|Open review card|SERIAL/)
+  assert.match(admin, /Your Google Review NFC Link/)
+  assert.ok(admin.includes(`value="${stable}"`))
+  assert.ok(admin.includes(`href="${stable}"`))
+  assert.match(admin, /Copy NFC URL/)
+  assert.match(admin, /Open\/Test NFC URL/)
+  assert.match(admin, /In MyNFC, write a URL record/)
+  assert.match(admin, /Download NFC QR/)
+  assert.doesNotMatch(admin, /\?source=qr/)
   const unassigned = render(GoogleReview, workspace({ google_review_url: "https://www.google.com/maps/place/Business/" }))
   assert.match(unassigned, /NFC link and QR code will appear automatically after a physical Google Review card is assigned/)
   assert.doesNotMatch(unassigned, /Your Google Review NFC Link|Copy NFC URL/)
@@ -415,19 +418,17 @@ test("unsafe legacy destinations are editable text without a clickable or copyab
   }
 })
 
-test("assigned review card exposes its stable MyNFC programming URL before setup and activation", () => {
+test("customer QR stays hidden until destination setup and retains the assigned URL afterward", () => {
   const programming = "https://cards.example/nfc/REVIEW-UID"
   const assigned = card({ programming_url: programming })
   const pending = render(GoogleReview, workspace({ configured: false, google_review_url: "", scan_url: programming, qr_url: `${programming}?source=qr`, cards: [assigned] }))
-  assert.ok(pending.includes(`href="${programming}"`))
-  assert.match(pending, /Copy NFC URL/)
-  assert.match(pending, /In MyNFC, write a URL record/)
-  assert.match(pending, /Activate card/)
+  assert.match(pending, /Save your business name and Google Maps destination/)
+  assert.ok(!pending.includes(programming))
   assert.doesNotMatch(pending, />PNG</)
   const changed = render(GoogleReview, workspace({ google_review_url: "https://search.google.com/local/writereview?placeid=Changed", scan_url: programming, cards: [assigned] }))
-  assert.ok(changed.includes(`href="${programming}"`))
-  assert.match(changed, /Download NFC QR/)
-  assert.doesNotMatch(changed, /href="https:\/\/cards\.example\/nfc\/REVIEW-UID\?source=qr"/)
+  assert.ok(changed.includes(`>${programming}<`))
+  assert.match(changed, />PNG</)
+  assert.doesNotMatch(changed, /Copy NFC URL|Download NFC QR|\?source=qr/)
 })
 
 test("existing admin Review card details show programming instructions without changing digital card details", () => {
@@ -445,10 +446,10 @@ test("existing admin Review card details show programming instructions without c
   assert.doesNotMatch(details({ ...base, customerId: null, status: "Unassigned" }), /Your Google Review NFC Link/)
 })
 
-test("historical duplicate cards never borrow another card's programming URL", () => {
+test("historical duplicate cards retain one main QR URL after destination setup", () => {
   const programming = "https://cards.example/nfc/SECOND-CARD"
-  const html = render(GoogleReview, workspace({ configured: false, scan_url: programming, cards: [card({ programming_url: null }), card({ id: 62, uid: "SECOND-CARD", programming_url: programming })] }))
-  assert.equal(html.split(`href="${programming}"`).length - 1, 1)
+  const html = render(GoogleReview, workspace({ scan_url: programming, cards: [card({ programming_url: null }), card({ id: 62, uid: "SECOND-CARD", programming_url: programming })] }))
+  assert.equal(html.split(programming).length - 1, 1)
 })
 
 test("copy controls write exactly the saved destination or programming URL and handle denied clipboard access", async () => {
@@ -521,7 +522,7 @@ test("development programming links accept loopback ports while production keeps
   const programming = "http://localhost:5174/nfc/REVIEW-UID"
   const html = render(GoogleReview, workspace({ cards: [card({ programming_url: programming, status: "ACTIVE" })] }))
   assert.match(html, /http:\/\/localhost:5174\/nfc\/REVIEW-UID/)
-  assert.match(html, /Copy NFC URL/)
+  assert.match(html, />PNG</)
 })
 
 test("purchaser and recipient dashboard switches follow server roles without exposing another recipient's tools", () => {
