@@ -471,7 +471,7 @@ export default function AdminProfiles() {
   )
 
   return (
-    <Tabs value={tab} onValueChange={changeTab} className="gap-6">
+    <Tabs value={tab} onValueChange={changeTab} className="gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
