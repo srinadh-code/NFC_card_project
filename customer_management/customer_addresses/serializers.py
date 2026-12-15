@@ -67,6 +67,10 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
         self._validate_coordinates(attrs)
         try:
             result = pincode_service.verify_address(
+                address_line1=current("address_line1"),
+                address_line2=current("address_line2"),
+                landmark=current("landmark"),
+                country=current("country") or "India",
                 locality=current("locality"),
                 city=current("city"),
                 district=current("district"),

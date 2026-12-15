@@ -34,6 +34,9 @@ So verification leans on post offices, not district names:
 """
 
 import logging
+import hashlib
+import json
+from threading import RLock
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -425,7 +428,36 @@ class AddressVerification:
         }
 
 
-def verify_address(*, city, district, state, pincode, locality="", district_confirmed=False):
+VERIFICATION_CACHE_SECONDS = 5 * 60
+# Bounded locks deduplicate concurrent requests within each worker. Django's
+# configured cache shares completed results wherever that backend is shared.
+_verification_locks = [RLock() for _ in range(64)]
+
+
+def verify_address(*, city, district, state, pincode, locality="", district_confirmed=False,
+                   address_line1="", address_line2="", landmark="", country="India"):
+    values = [city, district, state, pincode, locality, address_line1, address_line2, landmark, country]
+    normalized = [" ".join(str(value or "").split()).casefold() for value in values]
+    digest = hashlib.sha256(json.dumps([normalized, bool(district_confirmed)]).encode()).hexdigest()
+    key = "address-verification:v1:" + digest
+    strict_digest = hashlib.sha256(json.dumps([normalized, False]).encode()).hexdigest()
+    with _verification_locks[int(strict_digest[:8], 16) % len(_verification_locks)]:
+        result = cache.get(key)
+        if result is None and district_confirmed:
+            # A success under stricter district rules also satisfies the saved
+            # address policy. Never reuse in the opposite direction.
+            result = cache.get("address-verification:v1:" + strict_digest)
+        if result is not None:
+            return result
+        result = _verify_address(city=city, district=district, state=state, pincode=pincode,
+                                 locality=locality, district_confirmed=district_confirmed)
+        # Never cache invalid results or service errors; correction/retry is immediate.
+        if result.verified:
+            cache.set(key, result, VERIFICATION_CACHE_SECONDS)
+        return result
+
+
+def _verify_address(*, city, district, state, pincode, locality="", district_confirmed=False):
     """Checks an address against India Post's record for its PIN (see the
     module docstring for the rules). `district_confirmed` is the customer
     explicitly keeping a district that neither India Post nor the legacy
@@ -522,6 +554,10 @@ def verify_saved_address(address):
     no column for it), so an unmapped district is non-blocking here; every
     other rule (PIN exists, state, served locality/city) still applies."""
     return verify_address(
+        address_line1=address.address_line1,
+        address_line2=address.address_line2,
+        landmark=address.landmark,
+        country=address.country,
         locality=address.locality,
         city=address.city,
         district=address.district,

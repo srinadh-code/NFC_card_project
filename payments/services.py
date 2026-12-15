@@ -152,6 +152,10 @@ def serialize_priced_lines(priced_items):
 def _verify_address(address):
     try:
         result = pincode_service.verify_address(
+            address_line1=address.address_line1,
+            address_line2=address.address_line2,
+            landmark=address.landmark,
+            country=address.country,
             locality=address.locality,
             city=address.city,
             district=address.district,
