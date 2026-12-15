@@ -1,4 +1,8 @@
 from django.db import models
+from website_content.support_contact import (
+    PUBLIC_MESSAGE, CUSTOMER_MESSAGE, PURCHASER_MESSAGE,
+    normalize_contact_number, validate_contact_number,
+)
 
 
 class GeneralSettings(models.Model):
@@ -28,6 +32,13 @@ class GeneralSettings(models.Model):
     # Support" action (see website_content/views/public.py).
     support_email = models.EmailField(blank=True, default="")
     support_phone = models.CharField(max_length=30, blank=True, default="")
+    whatsapp_enabled = models.BooleanField(default=False)
+    whatsapp_number = models.CharField(max_length=40, blank=True, default="", validators=[validate_contact_number], help_text="International number including country code, e.g. +countrycode number. No extensions.")
+    calling_enabled = models.BooleanField(default=False)
+    calling_number = models.CharField(max_length=40, blank=True, default="", validators=[validate_contact_number], help_text="Independent international calling number including country code.")
+    whatsapp_public_message = models.TextField(default=PUBLIC_MESSAGE, max_length=1000)
+    whatsapp_customer_message = models.TextField(default=CUSTOMER_MESSAGE, max_length=1000)
+    whatsapp_purchaser_message = models.TextField(default=PURCHASER_MESSAGE, max_length=1000)
     website_url = models.URLField(max_length=255, blank=True, default="")
 
     # Branding — Company Logo / Favicon, same admin-managed
@@ -64,9 +75,30 @@ class GeneralSettings(models.Model):
     class Meta:
         verbose_name = "General Settings"
         verbose_name_plural = "General Settings"
+        constraints = [
+            models.UniqueConstraint(models.Value(1), name="website_general_settings_singleton"),
+        ]
 
     def __str__(self):
         return self.site_name or "General Settings"
+
+    def clean(self):
+        super().clean()
+        from django.core.exceptions import ValidationError
+        errors = {}
+        try:
+            self.site_phone = normalize_contact_number(self.site_phone)
+        except ValidationError as exc:
+            errors["site_phone"] = exc.messages
+        for field, enabled in (("whatsapp_number", self.whatsapp_enabled), ("calling_number", self.calling_enabled)):
+            try:
+                setattr(self, field, normalize_contact_number(getattr(self, field)))
+                if enabled and not getattr(self, field):
+                    errors[field] = "Configure a valid international number before enabling this action."
+            except ValidationError as exc:
+                errors[field] = exc.messages
+        if errors:
+            raise ValidationError(errors)
 
 
 class PaymentSettings(models.Model):
