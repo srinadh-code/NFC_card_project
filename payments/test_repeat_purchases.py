@@ -103,6 +103,9 @@ class RepeatPurchaseTests(APITestCase):
         self.assertEqual(self.original.recipients.count(), 3)
         history = self.client.get(reverse("my-orders")).data["data"]
         self.assertEqual(len(history), 2)
+        self.client.force_authenticate(make_user("directory-admin@example.com", role=User.Role.ADMIN))
+        listed = self.client.get(reverse("admin-customers")).data["data"]
+        self.assertEqual([(row["id"], row["recipient_allocation_count"]) for row in listed], [(self.source.user_id, 8)])
 
     def test_revocation_and_suspension_rechecked_at_payment(self):
         self.allow(); self.add()

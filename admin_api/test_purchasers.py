@@ -33,9 +33,12 @@ class AdminPurchaserTests(APITestCase):
         return OrderItem.objects.create(order=order, product_id=card_type.lower(), name=f"{card_type} card", card_type=card_type,
             profile_configuration=mode, repeat_source=repeat_source, color="Black", qty=quantity, price="50.00")
 
-    def recipient(self, order, user, name=None, card=None):
+    def recipient(self, order, user, name=None, card=None, **allocation):
+        if order.payment_status == Order.PaymentStatus.PAID:
+            Transaction.objects.get_or_create(order=order, status=Order.PaymentStatus.PAID,
+                                              defaults={"amount": order.total, "method": order.payment_method})
         return OrderRecipient.objects.create(order=order, user=user, profile=Profile.ensure_for_user(user),
-            name=name or user.full_name, email=user.email, phone="+447700900123", assigned_card=card)
+            name=name or user.full_name, email=user.email, phone="+447700900123", assigned_card=card, **allocation)
 
     def test_same_email_different_names_keep_independent_order_rows(self):
         first = self.order(1, name="Kavya", phone="9000000001", amount="100.00")
@@ -302,6 +305,55 @@ class AdminPurchaserTests(APITestCase):
         self.assertEqual([row["id"] for row in customers], [self.buyer.pk])
         self.assertEqual(User.objects.filter(email__iexact=self.buyer.email).count(), 1)
         self.assertEqual(Profile.objects.filter(user=self.buyer).count(), 1)
+
+    def test_customers_filter_and_paginate_unique_paid_accounts_including_a_profileless_recipient(self):
+        directory = reverse("admin-customers")
+        pending = make_user("pending@directory.example.com", recipient_setup_required=True)
+        inactive = make_user("inactive@directory.example.com", is_active=False)
+        order = self.order(None)
+        self.item(order, 5, mode="SHARED")
+        self.item(order, 1, card_type="REVIEW")
+        for _ in range(5):
+            self.recipient(order, pending, card_type="CUSTOM", profile_configuration="SHARED", shared_group="0")
+        self.recipient(order, pending, card_type="REVIEW")
+        self.item(order, 1, card_type="REVIEW")
+        OrderRecipient.objects.create(order=order, user=inactive, name=inactive.full_name, email=inactive.email, card_type="REVIEW")
+
+        filters = {"search": "directory.example.com", "page_size": 1}
+        first, second = (self.client.get(directory, {**filters, "page": page}).data for page in (1, 2))
+        self.assertEqual(first["pagination"]["count"], 2)
+        self.assertEqual(first["pagination"]["num_pages"], 2)
+        rows = {row["id"]: row for response in (first, second) for row in response["data"]}
+        self.assertEqual(set(rows), {pending.pk, inactive.pk})
+        self.assertEqual((rows[pending.pk]["activation_status"], rows[pending.pk]["recipient_allocation_count"], rows[pending.pk]["card_count"]), ("PENDING", 6, 0))
+        self.assertEqual(rows[pending.pk]["profile_status"], "ACTIVE")
+        self.assertIsNone(rows[inactive.pk]["profile_status"])
+        self.assertIsNone(rows[inactive.pk]["profile_url"])
+        for status, user in (("Active", pending), ("Inactive", inactive)):
+            filtered = self.client.get(directory, {**filters, "status": status}).data
+            self.assertEqual([row["id"] for row in filtered["data"]], [user.pk])
+            self.assertEqual(filtered["pagination"]["count"], 1)
+        detail = self.client.get(reverse("admin-customer-detail", args=[inactive.pk])).data["data"]
+        self.assertEqual([row["user_id"] for row in detail["recipient_allocations"]], [inactive.pk])
+        self.assertEqual(detail["social_links"], [])
+        self.assertFalse(Profile.objects.filter(user=inactive).exists())
+
+    def test_customers_exclude_ineligible_allocations_and_admin_accounts(self):
+        for index, state in enumerate(("PENDING", "FAILED", "REFUNDED", "CANCELLED", "NO_LEDGER", "ADMIN")):
+            with self.subTest(state=state):
+                user = self.admin if state == "ADMIN" else make_user(f"ineligible{index}@example.com")
+                payment_status = "PAID" if state in ("CANCELLED", "NO_LEDGER", "ADMIN") else state
+                order = self.order(1, payment_status=payment_status)
+                if state == "CANCELLED":
+                    order.status = Order.Status.CANCELLED
+                    order.save(update_fields=["status"])
+                if state == "NO_LEDGER":
+                    OrderRecipient.objects.create(order=order, user=user, name=user.full_name, email=user.email)
+                else:
+                    self.recipient(order, user)
+                self.assertEqual(self.client.get(reverse("admin-customer-detail", args=[user.pk])).status_code, 404)
+        response = self.client.get(reverse("admin-customers"))
+        self.assertEqual(response.data["pagination"]["count"], 0)
 
     def test_legacy_customers_remain_visible(self):
         legacy = make_user("legacy@example.com")

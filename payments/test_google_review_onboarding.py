@@ -281,7 +281,7 @@ class GoogleReviewOnboardingTests(APITestCase):
 
     def test_failed_or_invalid_signature_payment_creates_no_account_or_setup_email(self):
         checkout = self.checkout(["review-one@example.com"])
-        with self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True), mock.patch("payments.razorpay.checkout_state", return_value={"captured": None, "terminal": False}):
             bad = self._verify(checkout, signature="invalid")
             failed = self._webhook("payment.failed", checkout["razorpay_order_id"], checkout["amount"])
         self.assertEqual(bad.status_code, 400)

@@ -55,8 +55,8 @@ class MultiRecipientPaymentTests(APITestCase):
         payment_test_helpers.RazorpayOnboardingTests.setUp(self)
         self.admin = make_user(email="admin@example.com", role=User.Role.ADMIN, is_staff=True)
 
-    def buy(self, recipients, email="rahul@example.com"):
-        payload = _guest_payload(email=email, qty=len(recipients))
+    def buy(self, recipients, email="rahul@example.com", product_id="PRD-NEXORA-CUSTOM"):
+        payload = _guest_payload(email=email, qty=len(recipients), product_id=product_id)
         payload["recipients"] = recipients
         payload["address"]["phone"] = "9000000099"
         checkout = self._checkout(payload)
@@ -114,13 +114,36 @@ class MultiRecipientPaymentTests(APITestCase):
         self.assertEqual(mail.outbox[-1].to, ["rahul@example.com"])
 
     def test_purchaser_is_also_recipient_uses_one_account_and_profile(self):
-        _, order = self.buy([recipient(email=" Rahul@Example.COM "), recipient(2), recipient(3)])
-        self.assertEqual(User.objects.filter(email__iexact="rahul@example.com").count(), 1)
-        self.assertEqual(order.recipients.filter(user=order.customer).count(), 1)
-        self.assertEqual(Profile.objects.filter(user=order.customer).count(), 1)
-        customers = self.as_admin_get("admin-customers")
-        self.assertEqual(len(customers), 2)
-        self.assertNotIn("rahul@example.com", [c["email"] for c in customers])
+        for product in ("CUSTOM", "GOOGLE-REVIEW"):
+            with self.subTest(product=product):
+                domain = f"{product.lower()}.example.com"
+                buyer_email, prior_email, other_email = (f"{name}@{domain}" for name in ("buyer", "another-buyer", "recipient"))
+                cache.clear()
+                _, prior_order = self.buy([recipient(email=f"earlier-{product.lower()}@example.com")], email=prior_email)
+                cache.clear()
+                _, order = self.buy([recipient(email=f" {buyer_email.upper()} "), recipient(2, prior_email), recipient(3, other_email)],
+                                    email=buyer_email, product_id=f"PRD-NEXORA-{product}")
+                accounts = set(order.recipients.values_list("user_id", flat=True))
+                self.assertIn(prior_order.customer_id, accounts)
+                self.assertIn(order.customer_id, accounts)
+                self.assertEqual(len(accounts), 3)
+                self.assertEqual(User.objects.filter(email__iexact=buyer_email).count(), 1)
+                self.assertTrue(order.customer.recipient_setup_required)
+                prior_order.customer.refresh_from_db()
+                self.assertTrue(prior_order.customer.recipient_setup_required)
+                self.assertEqual(order.status, Order.Status.PENDING)
+
+                self.client.force_authenticate(self.admin)
+                response = self.client.get(reverse("admin-customers"), {"search": domain})
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data["pagination"]["count"], 3)
+                self.assertEqual({row["id"] for row in response.data["data"]}, accounts)
+                self.assertEqual({row["card_count"] for row in response.data["data"]}, {0})
+                self.assertEqual({row["activation_status"] for row in response.data["data"]}, {"PENDING"})
+                self.assertEqual({row["profile_status"] for row in response.data["data"]}, {None if product == "GOOGLE-REVIEW" else "ACTIVE"})
+                self.client.force_authenticate(order.customer)
+                self.assertEqual(self.client.get(reverse("customer-dashboard")).status_code, 403)
+                self.client.force_authenticate(None)
 
     def test_duplicate_normalized_emails_are_rejected_without_changing_existing_accounts(self):
         person = make_user(email="priya@example.com", full_name="Original name", phone="9000000002")

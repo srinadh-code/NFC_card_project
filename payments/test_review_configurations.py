@@ -125,6 +125,9 @@ class ReviewConfigurationTests(APITestCase):
         self.assertEqual(mixed.recipients.count(), 5)
         self.assertEqual(mixed.recipients.values("user_id").distinct().count(), 1)
         self.assertEqual(mixed.recipients.values("email_allocation_id").distinct().count(), 2)
+        self.client.force_authenticate(User.objects.get(role="ADMIN"))
+        listed = self.client.get(reverse("admin-customers"), {"search": "mixed-manager@example.com"}).data["data"]
+        self.assertEqual([(row["recipient_allocation_count"], row["profile_status"]) for row in listed], [(5, "ACTIVE")])
 
     def test_partial_inventory_and_registered_assignment_signed_urls_common_updates_and_independent_status(self):
         _, order = self.pay(self.payload(5))
@@ -195,6 +198,8 @@ class ReviewConfigurationTests(APITestCase):
         self.assertNotIn(owner.profile.pk, {row["id"] for row in profiles})
         groups = self.client.get(reverse("admin-review-groups"), {"search": owner.email}).data["data"]
         self.assertEqual({group["id"]: group["destination"] for group in groups}, {str(first_id): DESTINATION, str(second_id): None})
+        listed = self.client.get(reverse("admin-customers"), {"search": owner.email}).data["data"]
+        self.assertEqual([(row["id"], row["recipient_allocation_count"], row["profile_status"]) for row in listed], [(owner.pk, 6, None)])
         self.client.force_authenticate(owner)
         ambiguous = self.client.patch(reverse("customer-google-review"), {"google_review_url": REPLACEMENT}, format="json")
         self.assertEqual(ambiguous.status_code, 400)

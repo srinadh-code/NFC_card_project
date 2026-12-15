@@ -8,7 +8,7 @@ from common.response import success
 from nfc_cards.models import NfcCard
 from orders.models import Order
 
-from .customers.services import customer_profiles
+from .customers.services import customer_accounts
 from .services import card_stats, customer_stats, days_ago, order_stats, trend_pct
 
 
@@ -22,10 +22,10 @@ class AdminDashboardView(APIView):
 
         cutoff30, cutoff60 = days_ago(30), days_ago(60)
 
-        customer_rows = customer_profiles()
-        customers_last30 = customer_rows.filter(user__created_at__gte=cutoff30).count()
+        customer_rows = customer_accounts()
+        customers_last30 = customer_rows.filter(created_at__gte=cutoff30).count()
         customers_prev30 = customer_rows.filter(
-            user__created_at__gte=cutoff60, user__created_at__lt=cutoff30
+            created_at__gte=cutoff60, created_at__lt=cutoff30
         ).count()
 
         orders_last30 = Order.objects.filter(placed_at__gte=cutoff30).count()

@@ -1,13 +1,12 @@
 from django.db.models import Q
 from rest_framework.views import APIView
 
-from accounts.models import User
 from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
 
 from .serializers import AdminCustomerDetailSerializer, AdminCustomerListSerializer
-from .services import customer_profiles
+from .services import customer_directory
 
 
 
@@ -16,23 +15,23 @@ class AdminCustomerListView(APIView):
     permission_classes = [IsAdminRole] 
 
     def get(self, request):
-        qs = customer_profiles()
+        qs = customer_directory()
 
         search = request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(
-                Q(user__full_name__icontains=search)
-                | Q(user__email__icontains=search)
-                | Q(username__icontains=search)
+                Q(full_name__icontains=search)
+                | Q(email__icontains=search)
+                | Q(profile__username__icontains=search)
             )
 
         status_param = request.query_params.get("status", "").strip().lower()
         if status_param == "active":
-            qs = qs.filter(user__is_active=True)
+            qs = qs.filter(is_active=True)
         elif status_param == "inactive":
-            qs = qs.filter(user__is_active=False)
+            qs = qs.filter(is_active=False)
 
-        qs = qs.order_by("-user__created_at")
+        qs = qs.order_by("-created_at", "-pk")
 
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
@@ -43,14 +42,9 @@ class AdminCustomerDetailView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request, pk):
-        profile = (
-            customer_profiles()
-            .prefetch_related("social_links")
-            .filter(user_id=pk, user__role=User.Role.CUSTOMER)
-            .first()
-        )
-        if profile is None:
+        customer = customer_directory(detail=True).filter(pk=pk).first()
+        if customer is None:
             return error("Customer not found.", status=404)
 
-        return success(AdminCustomerDetailSerializer(profile).data)
+        return success(AdminCustomerDetailSerializer(customer).data)
     

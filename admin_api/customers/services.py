@@ -1,17 +1,46 @@
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Q
 
-from accounts.roles import recipient_condition
+from accounts.models import User
+from accounts.roles import customized_profile_condition
+from nfc_cards.fulfilment import paid_orders
+from nfc_cards.models import NfcCard
+from nfc_cards.review import digital_profiles
 from orders.models import Order, OrderRecipient
 from profiles.models import Profile
 
 
-def customer_profiles():
-    """The admin Customers directory: profiles of RECIPIENT accounts
-    (accounts/roles.py). Buyer-only identities from checkouts for other
-    people are excluded; no historical data is deleted or relabelled — a
-    purchaser's existing profile simply stays out of the directory. A
-    legacy, card-holding or customized profile remains a customer."""
-    return Profile.objects.select_related("user", "user__onboarding").filter(
-        recipient_condition("user_id")
-    ).prefetch_related("user__nfc_cards", "user__orders", Prefetch("user__order_recipients", queryset=OrderRecipient.objects.filter(order__payment_status=Order.PaymentStatus.PAID).select_related("assigned_card", "profile", "user__onboarding")))
+def paid_recipient_allocations():
+    return OrderRecipient.objects.filter(order_id__in=paid_orders().values("pk"))
+
+
+def customer_accounts():
+    """Admin visibility follows card ownership and paid allocations independently of login setup."""
+    user = OuterRef("pk")
+    orders = Order.objects.filter(customer_id=user)
+    slots = OrderRecipient.objects.filter(user_id=user)
+    profiles = Profile.objects.filter(user_id=user)
+    # Historical self purchases can predate both recipient slots and the ledger.
+    legacy_orders = orders.filter(payment_status=Order.PaymentStatus.PAID, recipients__isnull=True).exclude(
+        status=Order.Status.CANCELLED,
+    )
+    return User.objects.filter(role=User.Role.CUSTOMER, is_staff=False).filter(
+        Exists(paid_recipient_allocations().filter(user_id=user))
+        | Exists(NfcCard.objects.filter(user_id=user))
+        | Exists(profiles.filter(customized_profile_condition()))
+        | (Exists(profiles) & Exists(legacy_orders))
+        | (Exists(profiles) & ~Exists(orders) & ~Exists(slots))  # Existing standalone profiles.
+    )
+
+
+def customer_directory(*, detail=False):
+    profiles = digital_profiles(Profile.objects.all())
+    allocations = paid_recipient_allocations()
+    if detail:
+        profiles = profiles.prefetch_related("social_links")
+        allocations = allocations.select_related("order", "assigned_card", "profile", "user__onboarding", "repeat_source__order")
+    return customer_accounts().prefetch_related(
+        Prefetch("profile", queryset=profiles, to_attr="digital_profile"),
+        Prefetch("order_recipients", queryset=allocations, to_attr="paid_allocations"),
+        "nfc_cards", "orders",
+    )
 

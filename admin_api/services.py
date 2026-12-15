@@ -10,7 +10,7 @@ from django.utils import timezone
 from nfc_cards.models import NfcCard
 from orders.models import Order, OrderItem
 
-from .customers.services import customer_profiles
+from .customers.services import customer_accounts
 
 
 def trend_pct(current: float, previous: float) -> float:
@@ -22,11 +22,11 @@ def trend_pct(current: float, previous: float) -> float:
 
 
 def customer_stats() -> dict:
-    customers = customer_profiles()
+    customers = customer_accounts()
     return {
         "total": customers.count(),
-        "active": customers.filter(user__is_active=True).count(),
-        "inactive": customers.filter(user__is_active=False).count(),
+        "active": customers.filter(is_active=True).count(),
+        "inactive": customers.filter(is_active=False).count(),
     }
 
 

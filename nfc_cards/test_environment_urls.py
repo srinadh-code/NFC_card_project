@@ -1,6 +1,7 @@
 """Trusted frontend origins for local and deployed profile/NFC links."""
 import os
 import runpy
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
@@ -40,7 +41,9 @@ class EnvironmentUrlTests(SimpleTestCase):
         request = RequestFactory().get("/", HTTP_HOST="untrusted.invalid", HTTP_X_FORWARDED_HOST="production-api.example.com")
         for serializer in (ProfileSerializer, CustomerProfileSerializer):
             self.assertEqual(serializer(context={"request": request}).get_profile_url(profile), "http://localhost:5174/u/srinadh")
-        self.assertEqual(AdminCustomerListSerializer().fields["profile_url"].get_attribute(profile), "http://localhost:5174/u/srinadh")
+        customer = SimpleNamespace(digital_profile=profile)
+        field = AdminCustomerListSerializer(context={"request": request}).fields["profile_url"]
+        self.assertEqual(field.get_attribute(customer), "http://localhost:5174/u/srinadh")
 
     @override_settings(DJANGO_ENV="production", FRONTEND_URL="https://frontend.example.com", PUBLIC_NFC_BASE_URL="https://cards.example.com/")
     def test_explicit_trusted_override_is_consistent(self):

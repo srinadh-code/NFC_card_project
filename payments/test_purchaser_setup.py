@@ -189,7 +189,7 @@ class PurchaserSetupTests(APITestCase):
         checkout = self._start()
         self.assertFalse(Order.objects.exists())
         self.assertFalse(EmailOTP.objects.filter(purpose=EmailOTP.Purpose.PURCHASER).exists())
-        with self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True), mock.patch("payments.razorpay.checkout_state", return_value={"captured": None, "terminal": False}):
             invalid = self._verify(checkout, signature="invalid-signature")
             failed = self._webhook("payment.failed", checkout["razorpay_order_id"], checkout["amount"])
         self.assertEqual(invalid.status_code, 400)

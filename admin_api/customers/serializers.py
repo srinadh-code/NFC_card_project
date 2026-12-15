@@ -1,13 +1,8 @@
-# Admin-facing customer directory serializers. Operate on profiles.Profile
-# (joined to its accounts.User) — no separate Customer model. Order/
-# transaction summaries reuse orders.models directly; NFC card summaries
-# reuse nfc_cards.serializers.NfcCardMiniSerializer — every number here is a
-# real aggregate, never a placeholder.
 from rest_framework import serializers
 
+from accounts.models import User
 from nfc_cards.serializers import NfcCardMiniSerializer
 from orders.models import Order
-from profiles.models import Profile
 
 
 class OrderMiniSerializer(serializers.ModelSerializer):
@@ -20,28 +15,25 @@ class OrderMiniSerializer(serializers.ModelSerializer):
 
 
 class AdminCustomerListSerializer(serializers.ModelSerializer):
-    """One row per CUSTOMER-role User (queried via their Profile), for the
-    admin customer directory. `status` here is the account's active/inactive
-    state (`User.is_active`) — distinct from the profile's own ACTIVE/
-    SUSPENDED visibility status, which the detail view exposes separately."""
+    """One row per customer account with optional digital profile details."""
 
-    id = serializers.IntegerField(source="user_id", read_only=True)
-    name = serializers.CharField(source="user.full_name", read_only=True)
-    email = serializers.EmailField(source="user.email", read_only=True)
-    phone = serializers.CharField(source="user.phone", read_only=True)
+    name = serializers.CharField(source="full_name", read_only=True)
+    company = serializers.CharField(source="digital_profile.company", read_only=True, default="")
+    designation = serializers.CharField(source="digital_profile.designation", read_only=True, default="")
+    username = serializers.CharField(source="digital_profile.username", read_only=True, default="")
     avatar = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
-    joined_on = serializers.DateTimeField(source="user.created_at", read_only=True)
+    joined_on = serializers.DateTimeField(source="created_at", read_only=True)
     card_count = serializers.SerializerMethodField()
     order_count = serializers.SerializerMethodField()
     recipient_allocation_count = serializers.SerializerMethodField()
     activated_card_count = serializers.SerializerMethodField()
-    profile_status = serializers.CharField(source="status", read_only=True)
+    profile_status = serializers.CharField(source="digital_profile.status", read_only=True, default=None)
     activation_status = serializers.SerializerMethodField()
-    profile_url = serializers.ReadOnlyField(source="public_url")
+    profile_url = serializers.ReadOnlyField(source="digital_profile.public_url", default=None)
 
     class Meta:
-        model = Profile
+        model = User
         fields = [
             "id",
             "name",
@@ -64,37 +56,35 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_avatar(self, obj):
-        if obj.avatar:
-            return obj.avatar.url
-        return obj.user.avatar_url
+        profile = obj.digital_profile
+        return profile.avatar.url if profile and profile.avatar else obj.avatar_url
 
     def get_status(self, obj):
-        return "Active" if obj.user.is_active else "Inactive"
+        return "Active" if obj.is_active else "Inactive"
 
     def get_card_count(self, obj):
-        return obj.user.nfc_cards.count()
+        return obj.nfc_cards.count()
 
     def get_order_count(self, obj):
-        return obj.user.orders.count()
+        return obj.orders.count()
 
     def get_recipient_allocation_count(self, obj):
-        return len(obj.user.order_recipients.all())
+        return len(obj.paid_allocations)
 
     def get_activated_card_count(self, obj):
-        return sum(card.status == "ACTIVE" for card in obj.user.nfc_cards.all())
+        return sum(card.status == "ACTIVE" for card in obj.nfc_cards.all())
 
     def get_activation_status(self, obj):
-        return "PENDING" if obj.user.recipient_activation_pending else "ACTIVATED"
+        return "PENDING" if obj.recipient_activation_pending else "ACTIVATED"
 
 
 class AdminCustomerDetailSerializer(AdminCustomerListSerializer):
     """Adds full profile detail, social links, the customer's real NFC
     cards, and order/transaction summaries on top of the list row shape."""
 
-    website = serializers.URLField(read_only=True)
-    address = serializers.CharField(read_only=True)
-    bio = serializers.CharField(read_only=True)
-    profile_status = serializers.CharField(source="status", read_only=True)
+    website = serializers.URLField(source="digital_profile.website", read_only=True, default="")
+    address = serializers.CharField(source="digital_profile.address", read_only=True, default="")
+    bio = serializers.CharField(source="digital_profile.bio", read_only=True, default="")
     social_links = serializers.SerializerMethodField()
     cards = serializers.SerializerMethodField()
     total_spent = serializers.SerializerMethodField()
@@ -119,28 +109,29 @@ class AdminCustomerDetailSerializer(AdminCustomerListSerializer):
     def get_recipient_allocations(self, obj):
         from admin_api.orders.serializers import OrderRecipientSerializer
 
-        return OrderRecipientSerializer(obj.user.order_recipients.all(), many=True).data
+        return OrderRecipientSerializer(obj.paid_allocations, many=True).data
 
     def get_social_links(self, obj):
         from profiles.serializers import SocialLinkSerializer
 
-        return SocialLinkSerializer(obj.social_links.all(), many=True).data
+        links = obj.digital_profile.social_links.all() if obj.digital_profile else []
+        return SocialLinkSerializer(links, many=True).data
 
     def get_cards(self, obj):
-        return NfcCardMiniSerializer(obj.user.nfc_cards.all(), many=True).data
+        return NfcCardMiniSerializer(obj.nfc_cards.all(), many=True).data
 
     def get_total_spent(self, obj):
-        orders = obj.user.orders.exclude(status=Order.Status.CANCELLED)
+        orders = obj.orders.exclude(status=Order.Status.CANCELLED)
         return sum((o.total for o in orders), start=0)
 
     def get_recent_orders(self, obj):
-        orders = obj.user.orders.all()[:5]
+        orders = obj.orders.all()[:5]
         return OrderMiniSerializer(orders, many=True).data
 
     def get_transaction_summary(self, obj):
         from orders.models import Transaction
 
-        transactions = Transaction.objects.filter(order__customer=obj.user)
+        transactions = Transaction.objects.filter(order__customer=obj)
         paid = transactions.filter(status=Order.PaymentStatus.PAID)
         refunded = transactions.filter(status=Order.PaymentStatus.REFUNDED)
         return {
