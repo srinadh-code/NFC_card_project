@@ -1,6 +1,6 @@
 import { request, requestRaw, toFrontendOrder } from "@/lib/api"
 import type { ApiAdminOrder } from "@/lib/api"
-import type { Order } from "@/types"
+import type { Order, PurchaseConfiguration } from "@/types"
 
 interface ApiPurchaser {
   id: number
@@ -9,6 +9,7 @@ interface ApiPurchaser {
   name: string
   email: string
   phone: string
+  purchase_configuration?: PurchaseConfiguration
   total_cards_purchased: number
   total_amount_paid: string
   purchase_date: string
@@ -23,6 +24,7 @@ export interface AdminPurchaser {
   name: string
   email: string
   phone: string
+  purchaseConfiguration: PurchaseConfiguration
   totalCardsPurchased: number
   totalAmountPaid: number
   purchaseDate: string
@@ -34,6 +36,7 @@ function purchaser(row: ApiPurchaser): AdminPurchaser {
   return {
     id: String(row.id), orderNumber: row.order_number, customerId: String(row.customer_id),
     name: row.name, email: row.email, phone: row.phone,
+    purchaseConfiguration: row.purchase_configuration ?? "LEGACY",
     totalCardsPurchased: row.total_cards_purchased,
     totalAmountPaid: Number(row.total_amount_paid), purchaseDate: row.purchase_date,
     totalCardsAssigned: row.total_cards_assigned, totalCardsActivated: row.total_cards_activated,

@@ -94,7 +94,7 @@ test("purchaser recovery without a token requests email ownership proof instead 
   assert.ok(html.includes('type="email"'))
   assert.ok(html.includes("Email My Setup Link"))
   assert.ok(html.includes("already paid") || html.includes("Already paid"))
-  assert.ok(html.includes("after payment even if you are also a card recipient"))
+  assert.ok(html.includes("your customer activation email is sent when the order is processed"))
   assert.ok(html.includes("latest setup link"))
   assert.ok(!html.includes("use your account-ready email when your order is processed"))
   assert.ok(!html.includes('type="password"'))
@@ -198,16 +198,11 @@ for (const status of ["required", "recipient", "active", undefined]) {
     assert.ok(html.includes("Continue Shopping"))
     assert.ok(html.includes("order confirmation and tracking details"))
     assert.ok(!html.includes("You will receive a confirmation email with instructions to activate"))
-    if (status === "required") {
-      assert.ok(html.includes("separate purchaser account setup link"))
-      assert.ok(html.includes("Need another purchaser setup link?"))
-      assert.ok(html.includes("This also applies when you are a card recipient"))
-      assert.ok(html.includes("Digital NFC and Google Review recipients"))
-      assert.ok(!html.includes("You are also a card recipient"))
-    } else if (status === "recipient") {
-      assert.ok(html.includes("You are also a card recipient"))
-      assert.ok(html.includes("when your order is processed"))
-      assert.ok(!html.includes("separate purchaser account setup link"))
+    if (status === "required" || status === "recipient") {
+      assert.ok(html.includes("view your purchase in My Orders now"))
+      assert.equal(html.includes("customer activation email"), status === "recipient")
+      assert.ok(!html.includes("Create your password to sign in and view this purchase"))
+      if (status === "required") assert.ok(html.includes("Set a password for future sign-ins"))
     } else if (status === "active") {
       assert.ok(html.includes("Your existing login is ready to use"))
       assert.ok(!html.includes("setup link"))

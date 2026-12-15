@@ -65,16 +65,18 @@ function errorMessage(err: unknown, fallback: string) {
 export default function AdminCards() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
+  const groupParam = params.get("group")
+  const linkedReviewGroup = groupParam && /^review:[1-9][0-9]*$/.test(groupParam) ? groupParam : undefined
 
   const [searchInput, setSearchInput] = useState("")
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<CardStatus | "All">("All")
   const [page, setPage] = useState(1)
   const [configuration, setConfiguration] = useState<InventoryConfiguration | "All">("All")
-  const [view, setView] = useState<"cards" | "profiles">(params.get("view") === "profiles" ? "profiles" : "cards")
+  const [view, setView] = useState<"cards" | "profiles">(linkedReviewGroup || params.get("view") === "profiles" ? "profiles" : "cards")
   const [groupPage, setGroupPage] = useState(1)
-  const [focusedGroup, setFocusedGroup] = useState<string | undefined>()
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [focusedGroup, setFocusedGroup] = useState(linkedReviewGroup)
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(linkedReviewGroup ? [linkedReviewGroup] : []))
   const [formOpen, setFormOpen] = useState(params.get("assign") === "1")
   const [editing, setEditing] = useState<NfcCard | null>(null)
   const [deleting, setDeleting] = useState<NfcCard | null>(null)

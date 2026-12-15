@@ -85,11 +85,10 @@ export default function OrderSuccess() {
         Your order has been placed successfully. Your order confirmation and tracking details will be sent to your purchaser email.
       </p>
       {state?.purchaserSetup === "required" && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-        Check your inbox for a separate purchaser account setup link. Create your password to sign in and view this purchase in My Orders.
-        This also applies when you are a card recipient. Digital NFC and Google Review recipients receive their account-ready emails when the order is processed.
+        You can view your purchase in My Orders now. Check your email to set a password for future sign-ins.
       </p>}
       {state?.purchaserSetup === "recipient" && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-        You are also a card recipient. Your account-ready email will arrive when your order is processed. Use that link to set your password, then sign in to My Orders.
+        You can view your purchase in My Orders now. Look for your customer activation email when the order is processed.
       </p>}
       {state?.purchaserSetup === "active" && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
         Your existing login is ready to use. View this purchase in My Orders.
@@ -98,7 +97,7 @@ export default function OrderSuccess() {
         <Button size="lg" onClick={() => navigate("/shop")}>
           Continue Shopping
         </Button>
-        <Button size="lg" variant="outline" onClick={() => navigate("/orders")}>My Orders</Button>
+        <Button size="lg" variant="outline" onClick={() => navigate("/purchaser/orders")}>My Orders</Button>
         <Button
           size="lg"
           variant="outline"
@@ -113,7 +112,7 @@ export default function OrderSuccess() {
         </Button>
       </div>
       {state?.purchaserSetup === "required" && <button type="button" className="mt-4 text-sm font-medium text-primary underline" onClick={() => navigate("/set-password?purpose=purchaser")}>
-        Need another purchaser setup link?
+        Set a password for future sign-ins
       </button>}
     </div>
   )

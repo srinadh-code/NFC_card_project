@@ -10,7 +10,7 @@ import { PasswordInput, PasswordRequirements } from "@/components/ui/password-in
 import { BrandMark } from "@/components/layout/BrandMark"
 import { PurchaserSetupRequestForm } from "@/components/auth/PurchaserSetupRequestForm"
 import { ApiError, authApi, type AccountSetupPurpose } from "@/lib/api"
-import { useCustomerSessionStore } from "@/store/auth-store"
+import { applyCustomerSession, useCustomerSessionStore } from "@/store/auth-store"
 import { queryClient } from "@/lib/query-client"
 import { PASSWORD_MAX_LENGTH, isPasswordValid, passwordRequirementsMessage } from "@/lib/utils"
 
@@ -73,7 +73,7 @@ export default function SetPassword() {
           Already paid for an order but haven&apos;t set a password? Enter the email you used at checkout to request a secure setup link and access My Orders.
         </p>
         <p className="mt-2 text-sm text-muted-foreground">
-          You can set up your purchaser login after payment even if you are also a card recipient. Use the latest setup link sent to your inbox.
+          Use the latest setup link sent to your inbox. If you ordered a card for yourself, your customer activation email is sent when the order is processed.
         </p>
         <PurchaserSetupRequestForm />
         <Link to="/login?redirect=%2Forders" className="mt-4 block text-center text-sm font-medium text-primary hover:underline">Back to Login</Link>
@@ -150,6 +150,11 @@ export default function SetPassword() {
     setSubmitting(true)
     try {
       const result = await authApi.completeActivation({ token, new_password: next, confirm_password: confirm, purpose })
+      if (result.auth) {
+        applyCustomerSession(result.auth)
+        navigate(result.auth.dashboard_url, { replace: true })
+        return
+      }
       toast.success(isPurchaser ? "Password created. You can now log in to My Orders." : "Password created. Your account is active.")
       await useCustomerSessionStore.getState().refresh()
       void queryClient.invalidateQueries()

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { TablePagination } from "@/components/admin/TablePagination"
+import { PurchaseConfigurationBadge } from "@/components/admin/PurchaseConfigurationBadge"
 import { adminPurchaserApi } from "@/lib/purchasers-api"
 import { formatCurrency, formatDate } from "@/lib/mock-api"
 
@@ -46,16 +47,22 @@ export default function AdminPurchasers() {
             <TableHead>Cards Purchased</TableHead><TableHead>Total Paid</TableHead><TableHead>Purchase Date</TableHead><TableHead className="text-right">View Details</TableHead>
           </TableRow></TableHeader>
           <TableBody className={isFetching ? "opacity-60" : undefined}>
-            {(data?.data ?? []).map((buyer) => <TableRow key={buyer.id}>
-              <TableCell><Link className="font-mono text-xs font-medium text-primary hover:underline" to={`/admin/purchasers/${buyer.id}`}>{buyer.orderNumber ?? buyer.id}</Link></TableCell>
-              <TableCell><Link className="font-medium text-primary hover:underline" to={`/admin/purchasers/${buyer.id}`}>{buyer.name || "Not recorded"}</Link></TableCell>
-              <TableCell className="text-muted-foreground">{buyer.email || "Not recorded"}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">{buyer.phone || "Not recorded"}</TableCell>
-              <TableCell><Link className="font-medium text-primary hover:underline" to={`/admin/purchasers/${buyer.id}`}>{buyer.totalCardsPurchased} cards</Link></TableCell>
-              <TableCell className="whitespace-nowrap">{formatCurrency(buyer.totalAmountPaid)}</TableCell>
-              <TableCell className="whitespace-nowrap">{formatDate(buyer.purchaseDate)}</TableCell>
-              <TableCell className="text-right"><Button asChild variant="ghost" size="sm"><Link to={`/admin/purchasers/${buyer.id}`}><Eye /> View Details</Link></Button></TableCell>
-            </TableRow>)}
+            {(data?.data ?? []).map((buyer) => {
+              const detailsPath = `/admin/purchasers/${buyer.id}`
+              return <TableRow key={buyer.id}>
+                <TableCell><Link className="font-mono text-xs font-medium text-primary hover:underline" to={detailsPath}>{buyer.orderNumber ?? buyer.id}</Link></TableCell>
+                <TableCell><Link className="font-medium text-primary hover:underline" to={detailsPath}>{buyer.name || "Not recorded"}</Link></TableCell>
+                <TableCell className="text-muted-foreground">{buyer.email || "Not recorded"}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{buyer.phone || "Not recorded"}</TableCell>
+                <TableCell>
+                  <Link className="font-medium text-primary hover:underline" to={detailsPath}>{buyer.totalCardsPurchased} cards</Link>
+                  <div className="mt-0.5"><PurchaseConfigurationBadge configuration={buyer.purchaseConfiguration} to={detailsPath} /></div>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">{formatCurrency(buyer.totalAmountPaid)}</TableCell>
+                <TableCell className="whitespace-nowrap">{formatDate(buyer.purchaseDate)}</TableCell>
+                <TableCell className="text-right"><Button asChild variant="ghost" size="sm"><Link to={detailsPath}><Eye /> View Details</Link></Button></TableCell>
+              </TableRow>
+            })}
             {data?.data.length === 0 && <TableRow><TableCell colSpan={8} className="py-14 text-center">
               <ShoppingBag className="mx-auto mb-2 size-8 text-muted-foreground" />
               <p className="font-medium">No purchasers found</p><p className="mt-1 text-sm text-muted-foreground">Successfully paid purchases will appear here.</p>

@@ -20,6 +20,13 @@ export type OrderStatus =
   | "Delivered"
   | "Completed"
   | "Cancelled"
+export type PurchaseConfiguration =
+  | "INDIVIDUAL_PROFILE" | "SHARED_PROFILE" | "EXISTING_PROFILE"
+  | "INDIVIDUAL_REVIEW" | "SHARED_REVIEW" | "MIXED" | "LEGACY"
+export type OrderConfigurationTarget = { id: number; label: string } & (
+  | { kind: "order" | "profile" }
+  | { kind: "review"; recipient_ids: number[]; inventory_group: string | null }
+)
 export type PaymentStatus = "Paid" | "Refunded" | "Failed" | "Pending"
 export type PaymentMethod = "UPI" | "Card" | "Net Banking" | "Razorpay" | "COD" | "Dummy / Test Payment"
 
@@ -79,6 +86,8 @@ export interface NfcCard {
 export interface OrderItem {
   repeatSourceId?: number | null
   previousOrder?: string | null
+  existingProfileId?: number | null
+  purchaseConfiguration?: Exclude<PurchaseConfiguration, "MIXED">
   profileConfiguration?: "INDIVIDUAL" | "SHARED"
   productId: string
   name: string
@@ -176,6 +185,8 @@ export interface Order {
   // Set once admin assigns a physical NFC card to fulfill this order.
   assignedCardId: string | null
   // Admin API only — see admin_api/orders/serializers.py.
+  purchaseConfiguration?: PurchaseConfiguration
+  configurationTargets?: OrderConfigurationTarget[]
   paymentStatusLabel?: string // e.g. "Paid (Test)" for a dummy payment
   delivery?: OrderDelivery
   account?: OrderAccount

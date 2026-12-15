@@ -104,7 +104,10 @@ export default function Checkout() {
   const recipientDetailsRef = useRef<HTMLDivElement | null>(null)
   const orderSummaryRef = useRef<HTMLDivElement | null>(null)
   const { recipients: bulkRecipients, setRecipients: setBulkRecipients } = useCheckoutVerificationStore()
-  const recipientProducts = associateRecipientProducts(bulkRecipients, sanitizeCartLines(lines))
+  const validLines = sanitizeCartLines(lines)
+  const validQuantity = validCardQuantity(validLines.reduce((sum, line) => sum + line.qty, 0))
+  const recipientProducts = associateRecipientProducts(bulkRecipients, validLines)
+  const bulkRecipientCount = recipientProducts.length
   // GuestCheckout owns the guest checks; avoid a second set in this parent.
   const recipientEmailAvailability = useRecipientEmailAvailability(customer ? recipientProducts : [], customer?.email ?? "")
   const [recipientErrors, setRecipientErrors] = useState<RecipientErrors[]>([])
@@ -160,13 +163,10 @@ export default function Checkout() {
   const verification = verificationQuery.data
   const addressVerified = Boolean(selectedAddress) && verification?.verified === true && !verificationQuery.isFetching
 
-  const validLines = sanitizeCartLines(lines)
-  const bulkRecipientCount = validLines.reduce((sum, line) => sum + (line.profileConfiguration === "SHARED" ? 1 : line.qty), 0)
-
   useEffect(() => {
-    if (!customer || cartLoading || !validCardQuantity(bulkRecipientCount)) return
+    if (!customer || cartLoading || !validQuantity) return
     if (bulkRecipients.length !== bulkRecipientCount) setBulkRecipients(resizeRecipients(bulkRecipients, bulkRecipientCount))
-  }, [customer, cartLoading, bulkRecipientCount, bulkRecipients, setBulkRecipients])
+  }, [customer, cartLoading, validQuantity, bulkRecipientCount, bulkRecipients, setBulkRecipients])
 
   function markDetailsChanged() {
     setCheckoutStep((step) => step === "confirmation" ? "address" : step)
@@ -378,7 +378,7 @@ export default function Checkout() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy) return
+    if (busy || cartLoading || !validQuantity) return
     const recipients = validateBulkRecipients()
     if (recipients === null) {
       recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -615,7 +615,13 @@ export default function Checkout() {
 
         <div ref={orderSummaryRef} className="h-fit rounded-2xl border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-foreground">Order Summary</h2>
-          {bulkRecipientCount > 0 && !validCardQuantity(bulkRecipientCount) && <p role="alert" className="mt-3 text-sm text-destructive">Orders support 1 to 10 cards. Update your cart quantity before checkout.</p>}
+          {cartLoading ? (
+            <p role="status" className="mt-3 text-sm text-muted-foreground">Loading your cart…</p>
+          ) : validLines.length === 0 ? (
+            <p role="alert" className="mt-3 text-sm text-destructive">Add an available card to your cart before checking out.</p>
+          ) : !validQuantity && (
+            <p role="alert" className="mt-3 text-sm text-destructive">Orders support 1 to 10 cards. Update your cart quantity before checkout.</p>
+          )}
           <div className="mt-4 space-y-2 border-b pb-4 text-sm">
             {lines.map((l) => (
               <div key={l.lineId} className="flex justify-between text-muted-foreground">
@@ -668,10 +674,10 @@ export default function Checkout() {
                   </>
                 )}
               </div>
-              {bulkRecipients.length > 0 && (
+              {recipientProducts.length > 0 && (
                 <div>
                   <p className="font-medium text-foreground">Recipients</p>
-                  {bulkRecipients.map((recipient, index) => (
+                  {recipientProducts.map((recipient, index) => (
                     <p key={index}>{recipient.full_name} · {recipient.email} · {recipient.phone}</p>
                   ))}
                 </div>
@@ -680,7 +686,13 @@ export default function Checkout() {
             </section>
           )}
           <DesignerContactNotice className="mt-6" />
-          <Button type="submit" size="lg" className="mt-4 w-full" disabled={busy || !validCardQuantity(bulkRecipientCount) || !recipientEmailAvailability.allAvailable || (!onlinePayment && !addressVerified)}>
+          {validQuantity && !recipientEmailAvailability.allAvailable && (
+            <p role="status" className="mt-4 text-sm text-muted-foreground">Check Recipient Details to resolve any email errors or wait for verification to finish.</p>
+          )}
+          {validQuantity && !onlinePayment && !addressVerified && (
+            <p role="status" className="mt-4 text-sm text-muted-foreground">Select a verified delivery address before placing the order.</p>
+          )}
+          <Button type="submit" size="lg" className="mt-4 w-full" disabled={busy || cartLoading || !validQuantity || !recipientEmailAvailability.allAvailable || (!onlinePayment && !addressVerified)}>
             {busy ? (onlinePayment ? "Processing…" : "Placing Order…") : onlinePayment ? "Pay Now" : "Place Order"}
           </Button>
         </div>

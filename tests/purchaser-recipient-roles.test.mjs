@@ -122,14 +122,30 @@ test("a session without a token reaches neither", () => {
 })
 
 
-test("recipient activation updates the same purchaser session without a new identity", () => {
+test("refreshing the same purchaser session exposes newly activated recipient access", async () => {
+  const { queryClient } = await vite.ssrLoadModule("/src/lib/query-client.ts")
+  const productAccessKey = ["google-review", "7"]
+  const originalMe = api.authApi.me
   signIn(customer(["PURCHASER"]))
   assert.equal(auth.isRecipientUser(auth.useCustomerSessionStore.getState().user), false)
   assert.ok(!render("/dashboard").includes("CUSTOMER-DASHBOARD"))
-  signIn(customer(["PURCHASER", "RECIPIENT"]))
-  assert.equal(auth.useCustomerSessionStore.getState().user.id, 7)
-  assert.ok(render("/dashboard").includes("CUSTOMER-DASHBOARD"))
-  assert.ok(render("/orders").includes("MY-ORDERS"))
+  queryClient.setQueryData(productAccessKey, { digital_access: false })
+  api.authApi.me = async () => customer(["PURCHASER", "RECIPIENT"])
+  try {
+    const accessToken = api.getAccessToken("customer")
+    await auth.useCustomerSessionStore.getState().refresh()
+    const user = auth.useCustomerSessionStore.getState().user
+    assert.equal(user.id, 7)
+    assert.deepEqual(user.roles, ["PURCHASER", "RECIPIENT"])
+    assert.equal(api.getAccessToken("customer"), accessToken)
+    assert.equal(queryClient.getQueryState(productAccessKey).isInvalidated, true)
+    signIn(user)
+    assert.ok(render("/dashboard").includes("CUSTOMER-DASHBOARD"))
+    assert.ok(render("/orders").includes("MY-ORDERS"))
+  } finally {
+    api.authApi.me = originalMe
+    queryClient.clear()
+  }
 })
 
 

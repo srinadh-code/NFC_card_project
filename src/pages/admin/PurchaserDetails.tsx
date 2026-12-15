@@ -6,11 +6,46 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { OrderRecipientsTable } from "@/components/admin/OrderRecipientsTable"
+import { PurchaseConfigurationBadge, PurchaseConfigurationBreakdown, purchaseConfigurationQuantities } from "@/components/admin/PurchaseConfigurationBadge"
 import { StatCard } from "@/components/admin/StatCard"
 import { StatusBadge } from "@/components/admin/StatusBadge"
 import { ApiError } from "@/lib/api"
 import { adminPurchaserApi } from "@/lib/purchasers-api"
 import { formatCurrency, formatDate } from "@/lib/mock-api"
+import type { Order, PurchaseConfiguration } from "@/types"
+
+function PurchaseConfigurationSummary({ order, configuration }: { order: Order; configuration: PurchaseConfiguration }) {
+  const quantities = purchaseConfigurationQuantities(order.items)
+  const references = new Map<number, { previousOrder?: string | null; profileId?: number | null }>()
+  for (const item of order.items) {
+    if (item.repeatSourceId) {
+      references.set(item.repeatSourceId, { previousOrder: item.previousOrder, profileId: item.existingProfileId })
+    }
+  }
+  for (const recipient of order.recipients ?? []) {
+    if (!recipient.repeatSourceId) continue
+    const reference = references.get(recipient.repeatSourceId)
+    references.set(recipient.repeatSourceId, {
+      previousOrder: reference?.previousOrder ?? recipient.previousOrder,
+      profileId: reference?.profileId ?? recipient.profileId,
+    })
+  }
+
+  return (
+    <section className="mb-4 space-y-2 text-sm" aria-label="Purchase configuration">
+      <PurchaseConfigurationBadge configuration={configuration} />
+      {configuration === "MIXED" && <PurchaseConfigurationBreakdown quantities={quantities} />}
+      {quantities.has("SHARED_PROFILE") && <p className="text-muted-foreground">Physical cards in each shared profile group belong to one digital profile.</p>}
+      {quantities.has("SHARED_REVIEW") && <p className="text-muted-foreground">Physical cards in each shared review group use one common review destination.</p>}
+      {[...references].map(([sourceId, { previousOrder, profileId }]) => (previousOrder || profileId) && (
+        <div key={sourceId} className="flex flex-wrap gap-x-4 text-muted-foreground">
+          {previousOrder && <span>Previous order <span className="font-mono text-foreground">{previousOrder}</span></span>}
+          {profileId && <span>Existing Profile ID <span className="font-mono text-foreground">{profileId}</span></span>}
+        </div>
+      ))}
+    </section>
+  )
+}
 
 export default function AdminPurchaserDetails() {
   const { id } = useParams<{ id: string }>()
@@ -45,6 +80,7 @@ export default function AdminPurchaserDetails() {
       </div>
       <p className="text-sm text-muted-foreground">Physical cards assigned: {buyer.totalCardsAssigned} | Cards activated: {buyer.totalCardsActivated}</p>
       <Card><CardHeader><CardTitle>Paid Order</CardTitle></CardHeader><CardContent>
+        <PurchaseConfigurationSummary order={order} configuration={buyer.purchaseConfiguration} />
         <div className="overflow-x-auto"><Table>
           <TableHeader><TableRow><TableHead>Order</TableHead><TableHead>Date</TableHead><TableHead>Cards</TableHead><TableHead>Total Paid</TableHead><TableHead>Payment</TableHead><TableHead>Order Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
           <TableBody>

@@ -6,6 +6,7 @@ import type { AdminUser, CustomerUser } from "@/types"
 import {
   ApiError,
   type ApiUser,
+  type AuthPayload,
   type SessionArea,
   authApi,
   clearTokens,
@@ -58,6 +59,9 @@ function createSessionStore(area: SessionArea, persistName: string) {
             }
           }
           set({ user })
+          if (area === "customer" && user && previous?.id === user.id && isRecipientUser(previous) !== isRecipientUser(user)) {
+            void queryClient.invalidateQueries({ queryKey: ["google-review", String(user.id)] })
+          }
         },
         refresh: async () => {
           if (!getAccessToken(area)) return
@@ -105,6 +109,16 @@ function createSessionStore(area: SessionArea, persistName: string) {
 
 export const useAdminSessionStore = createSessionStore("admin", "nexora-admin-auth")
 export const useCustomerSessionStore = createSessionStore("customer", "nexora-customer-auth")
+
+/** Accept only a backend-authenticated customer identity, using the existing portal session. */
+export function applyCustomerSession(payload: AuthPayload) {
+  if (payload.user.role !== "CUSTOMER") throw new Error("Invalid customer session.")
+  queryClient.clear()
+  setTokens(payload.access, payload.refresh, "customer")
+  useCustomerSessionStore.getState().setUser(payload.user)
+  useCustomerSessionStore.setState({ hydrated: true })
+}
+
 
 // Any request anywhere in the app that discovers a session is truly
 // unrecoverable (401 with an already-expired/invalid refresh token) clears

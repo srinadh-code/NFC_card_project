@@ -15,7 +15,7 @@ import type { CardType, CartLine } from "@/types"
 const VALID_CARD_TYPES: readonly CardType[] = ["Wooden", "Custom", "Review"]
 
 export function sanitizeCartLines(lines: CartLine[]): CartLine[] {
-  return lines.filter((line) => !line.repeatSourceId && (VALID_CARD_TYPES as readonly string[]).includes(line.cardType))
+  return lines.filter((line) => (VALID_CARD_TYPES as readonly string[]).includes(line.cardType))
 }
 
 // GUEST cart only — an unauthenticated visitor browsing /shop before
@@ -85,7 +85,8 @@ export const useCartStore = create<CartState>()(
         return {
           ...currentState,
           ...persisted,
-          lines: sanitizeCartLines(persisted?.lines ?? []),
+          // Existing-profile purchases only come from the signed-in server cart.
+          lines: sanitizeCartLines(persisted?.lines ?? []).filter((line) => !line.repeatSourceId),
         }
       },
     },

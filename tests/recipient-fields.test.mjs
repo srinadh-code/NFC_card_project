@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router-dom"
 import { createServer } from "vite"
 
 let vite
@@ -17,6 +19,7 @@ let NetworkError
 let ApiError
 let recipientEmailsAreAvailable
 let addressValidation
+let Checkout
 
 before(async () => {
   // Load the real TSX component and project aliases without a browser or
@@ -32,7 +35,17 @@ before(async () => {
   } })
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: globalThis.sessionStorage })
   Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { pathname: "/checkout" }, localStorage: globalThis.localStorage } })
-  vite = await createServer({ server: { middlewareMode: true }, appType: "custom" })
+  vite = await createServer({ server: { middlewareMode: true }, appType: "custom", plugins: [{
+    name: "signed-in-checkout-fixture", enforce: "pre",
+    transform(code, id) {
+      if (!id.replaceAll("\\", "/").endsWith("/pages/public/Checkout.tsx")) return
+      return code.replace('import { useCustomerAuthStore } from "@/store/auth-store"',
+        'const useCustomerAuthStore = (select) => select({ customer: { id: "repeat-buyer", name: "Existing Owner", email: "owner@example.com", phone: "9876543210" } })')
+        .replace('import { useCart } from "@/hooks/useCart"',
+          'const useCart = () => ({ lines: globalThis.__repeatCheckoutLines, subtotal: () => 1000, total: () => 1000, isLoading: false })')
+    },
+  }] })
+  Checkout = (await vite.ssrLoadModule("/src/pages/public/Checkout.tsx")).default
   RecipientFields = (await vite.ssrLoadModule("/src/components/checkout/BulkRecipientFields.tsx")).BulkRecipientFields
   checkoutStore = (await vite.ssrLoadModule("/src/store/checkout-verification-store.ts")).useCheckoutVerificationStore
   const cart = await vite.ssrLoadModule("/src/store/cart-store.ts")
@@ -274,4 +287,31 @@ test("actual cart store enforces quantity bounds and the total across lines", ()
 test("legacy oversized cart quantities remain visible for correction instead of truncating checkout counts", () => {
   const lines = [{ lineId: "legacy", productId: "PRD-NEXORA-CUSTOM", cardType: "Custom", qty: 11 }]
   assert.equal(sanitizeCartLines(lines)[0].qty, 11)
+})
+
+test("signed-in repeat checkout renders one existing recipient and enables Pay Now for two cards", () => {
+  const line = { lineId: "repeat", productId: "PRD-NEXORA-CUSTOM", cardType: "Custom", name: "Custom NFC Card", qty: 2, price: 500,
+    profileConfiguration: "SHARED", repeatSourceId: 42,
+    repeatRecipient: { full_name: "Existing Owner", email: "owner@example.com", phone: "9876543210" } }
+  const client = new QueryClient()
+  client.setQueryData(["payments-config"], { dummy_enabled: true })
+  const renderCheckout = (lines) => {
+    globalThis.__repeatCheckoutLines = lines
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client },
+      createElement(MemoryRouter, null, createElement(Checkout))))
+  }
+  try {
+    const html = renderCheckout([line])
+    assert.match(html, /Existing Profile \/ Additional Cards/)
+    assert.match(html, /id="bulk-recipient-email-0"[^>]*readonly=""[^>]*value="owner@example.com"/i)
+    assert.doesNotMatch(html, /bulk-recipient-email-1/)
+    assert.doesNotMatch(html.match(/<button[^>]*>Pay Now<\/button>/)[0], /\bdisabled\b(?==)/)
+
+    for (const lines of [[{ ...line, qty: 11 }], [{ ...line, repeatSourceId: undefined, repeatRecipient: undefined }]]) {
+      assert.match(renderCheckout(lines).match(/<button[^>]*>Pay Now<\/button>/)[0], /\bdisabled=""/)
+    }
+  } finally {
+    client.clear()
+    delete globalThis.__repeatCheckoutLines
+  }
 })
