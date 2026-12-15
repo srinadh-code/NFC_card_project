@@ -1,10 +1,13 @@
 """Owner-scoped Google Review settings and real, product-separated scan events."""
+import re
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
+from django.http import HttpResponseRedirect
 from django.utils import timezone
+from django.utils.cache import add_never_cache_headers
 from rest_framework import serializers
 from rest_framework.views import APIView
 
@@ -20,7 +23,7 @@ from profiles.models import Profile
 from .models import NfcCard
 from .serializers import NfcCardSerializer
 from .review_urls import validate_review_url
-from .review_groups import review_groups, card_review_group
+from .review_groups import card_review_destination, review_card_is_active, review_groups, saved_review_destination
 
 
 def digital_content_condition():
@@ -106,10 +109,7 @@ def _workspace(user, *, eligible, digital, group_id=None):
         cards = legacy
         destination = profile.google_review_url if profile else ""
         business_name = profile.google_review_business_name if profile else ""
-    try:
-        configured = bool(destination and validate_review_url(destination))
-    except ValidationError:
-        configured = False
+    configured = bool(saved_review_destination(destination))
     chosen = next((card for card in cards if card.status == NfcCard.Status.ACTIVE), cards[0] if cards else None)
     scan_url = (chosen.programming_url or "") if chosen else ""
     totals = TapEvent.objects.filter(customer=user, card_id__in=[card.pk for card in cards]).aggregate(
@@ -169,30 +169,32 @@ class GoogleReviewWorkspaceView(APIView):
 
 @transaction.atomic
 def resolve_review_card(request, card):
+    response = _resolve_review_card(request, card)
+    add_never_cache_headers(response)
+    return response
+
+
+def _resolve_review_card(request, card):
     # Serialize the short duplicate window across workers without changing
     # the existing digital event path or introducing another cache backend.
     card = NfcCard.objects.select_for_update(of=("self",)).select_related("user").get(pk=card.pk)
-    if card.status != NfcCard.Status.ACTIVE or card.user_id is None:
+    if not review_card_is_active(card):
         return error("This review card is not active.", status=404)
-    if not card.user.is_active or card.user.must_change_password:
-        return error("This review card is not active.", status=404)
-    try:
-        group = card_review_group(card)
-    except ValueError:
+    destination = card_review_destination(card)
+    if not destination:
         return error("This review card has not been configured.", status=404)
-    profile = Profile.objects.filter(user_id=card.user_id).first() if group is None else None
-    url = group["anchor"].review_url if group else (profile.google_review_url if profile else "")
-    try:
-        destination = validate_review_url(url) if url else ""
-        if not destination:
-            raise ValidationError("Missing Review destination.")
-    except ValidationError:
-        return error("This review card has not been configured.", status=404)
-    action = TapEvent.Action.REVIEW_QR_SCAN if request.query_params.get("source") == "qr" else TapEvent.Action.REVIEW_TAP
-    visitor = _visitor_hash(request)
-    recent = TapEvent.objects.filter(card=card, action=action, visitor_hash=visitor,
-                                     created_at__gte=timezone.now() - timedelta(seconds=10)).exists()
-    if not recent:
-        TapEvent.objects.create(card=card, customer=card.user, action=action, visitor_hash=visitor,
-                                device=_device_from_user_agent(request.META.get("HTTP_USER_AGENT", "")))
+    redirect = request.query_params.get("redirect") == "1"
+    if request.method == "GET":
+        action = TapEvent.Action.REVIEW_QR_SCAN if request.query_params.get("source") == "qr" else TapEvent.Action.REVIEW_TAP
+        # A public route can report a pseudonymous proxy visitor for analytics.
+        # It is independent of card, token and owner authorization.
+        visitor_key = request.META.get("HTTP_X_NFC_VISITOR", "") if redirect else ""
+        visitor = _visitor_hash(request, visitor_key=visitor_key if re.fullmatch(r"[0-9a-f]{64}", visitor_key) else "")
+        recent = TapEvent.objects.filter(card=card, action=action, visitor_hash=visitor,
+                                         created_at__gte=timezone.now() - timedelta(seconds=10)).exists()
+        if not recent:
+            TapEvent.objects.create(card=card, customer=card.user, action=action, visitor_hash=visitor,
+                                    device=_device_from_user_agent(request.META.get("HTTP_USER_AGENT", "")))
+    if redirect:
+        return HttpResponseRedirect(destination)
     return success({"redirect_url": destination})

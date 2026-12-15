@@ -56,11 +56,13 @@ class ReviewConfigurationTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return checkout, Order.objects.get(pk=response.data["data"]["order_id"])
 
-    def assign(self, order, rows):
+    def assign(self, order, rows, review_group_id=None):
         admin = User.objects.filter(role="ADMIN").first() or make_user(email="admin@example.com", role="ADMIN", is_staff=True)
         self.client.force_authenticate(admin)
-        return self.client.post(reverse("admin-order-fulfilment", args=[order.pk]),
-                                {"request_id": str(uuid.uuid4()), "cards": rows}, format="json")
+        body = {"request_id": str(uuid.uuid4()), "cards": rows}
+        if review_group_id is not None:
+            body["review_group_id"] = review_group_id
+        return self.client.post(reverse("admin-order-fulfilment", args=[order.pk]), body, format="json")
 
     def owner(self, order):
         owner = order.recipients.first().user
@@ -111,8 +113,10 @@ class ReviewConfigurationTests(APITestCase):
             owner = row.user
             owner.must_change_password = False
             owner.save(update_fields=["must_change_password"])
-            resolved = self.client.get(reverse("nfc-cards-resolve", args=[row.assigned_card.uid]))
-            self.assertEqual(resolved.data["data"]["redirect_url"], url)
+            token = unquote(urlsplit(row.assigned_card.programming_url).path.rsplit("/", 1)[-1])
+            self.client.force_authenticate(None)
+            resolved = self.client.get(reverse("nfc-cards-resolve", args=[token]), {"redirect": 1})
+            self.assertEqual((resolved.status_code, resolved["Location"]), (302, url))
         self.client.force_authenticate(None)
         data = self.payload(3, buyer="mixed@example.com", recipient="mixed-manager@example.com")
         data["items"].append({"product_id": "PRD-NEXORA-CUSTOM", "qty": 2, "profile_configuration": "SHARED"})
@@ -175,6 +179,7 @@ class ReviewConfigurationTests(APITestCase):
         self.save_destination(first_id)
         self.client.force_authenticate(None)
         _, second = self.pay(self.payload(3, buyer=owner.email, recipient=owner.email))
+        second_id = second.recipients.first().pk
         self.assertEqual(second.recipients.first().user_id, owner.pk)
         self.assertEqual(RecipientEmailAllocation.objects.filter(normalized_email=owner.email, card_type="REVIEW").count(), 1)
         for order in (first, second):
@@ -188,6 +193,8 @@ class ReviewConfigurationTests(APITestCase):
         self.assertTrue(all(row["profile_id"] is None and row["key"].startswith("review:") for row in inventory["data"]))
         profiles = self.client.get(reverse("admin-profiles")).data["data"]
         self.assertNotIn(owner.profile.pk, {row["id"] for row in profiles})
+        groups = self.client.get(reverse("admin-review-groups"), {"search": owner.email}).data["data"]
+        self.assertEqual({group["id"]: group["destination"] for group in groups}, {str(first_id): DESTINATION, str(second_id): None})
         self.client.force_authenticate(owner)
         ambiguous = self.client.patch(reverse("customer-google-review"), {"google_review_url": REPLACEMENT}, format="json")
         self.assertEqual(ambiguous.status_code, 400)
@@ -200,10 +207,97 @@ class ReviewConfigurationTests(APITestCase):
         self.save_destination(second.recipients.first().pk, REPLACEMENT)
         owner.profile.refresh_from_db()
         self.assertEqual(owner.profile.google_review_url, DESTINATION)
+        self.client.force_authenticate(User.objects.get(role="ADMIN"))
+        legacy_group = self.client.get(reverse("admin-review-group-detail", args=[f"legacy:{owner.pk}"])).data["data"]
+        self.assertEqual((legacy_group["configuration"], legacy_group["purchased"], legacy_group["assigned"]), ("LEGACY", None, 1))
+        self.assertEqual(legacy_group["cards"][0]["programming_url"], legacy.programming_url)
+        self.assertEqual(legacy_group["destination"], DESTINATION)
         self.client.force_authenticate(first.customer)
         self.assertEqual(self.client.patch(reverse("customer-google-review"), {"group_id": first_id, "google_review_url": REPLACEMENT}, format="json").status_code, 403)
         self.client.force_authenticate(make_user(email="unrelated@example.com"))
         self.assertEqual(self.client.get(reverse("customer-google-review"), {"group_id": first_id}).status_code, 400)
+
+    def test_admin_group_scopes_assignment_and_three_links_redirect_after_configuration(self):
+        _, order = self.pay(self.payload())
+        rows = list(order.recipients.all())
+        owner = self.owner(order)
+        group_id = rows[0].pk
+        group_url = reverse("admin-review-group-detail", args=[group_id])
+        list_url = reverse("admin-review-groups")
+        self.assertEqual(self.client.get(list_url).status_code, 403)
+        self.assertEqual(self.client.get(group_url).status_code, 403)
+
+        admin = make_user("admin@example.com", role="ADMIN", is_staff=True)
+        self.client.force_authenticate(admin)
+        groups = self.client.get(list_url, {"search": order.order_number}).data["data"]
+        group, = groups
+        self.assertEqual((group["id"], group["destination"], group["configuration"]), (str(group_id), None, "SHARED"))
+        self.assertEqual((group["purchased"], group["assigned"], group["remaining"]), (3, 0, 3))
+        self.assertEqual(group["orders"][0]["recipient_id"], group_id)
+        nav = self.client.get(reverse("admin-order-detail", args=[order.pk])).data["data"]["configuration_targets"]
+        self.assertEqual(nav[0]["review_group_id"], group_id)
+        selector = reverse("admin-card-assignment-orders")
+        self.assertEqual(self.client.get(selector, {"review_group_id": group_id}).data["data"][0]["id"], order.pk)
+
+        first = self.assign(order, [{"recipient_id": rows[0].pk, "new_card": {}}], group_id)
+        self.assertEqual(first.status_code, 200, first.data)
+        partial = self.client.get(group_url).data["data"]
+        self.assertEqual((partial["assigned"], partial["remaining"]), (1, 2))
+        inventory = NfcCard.objects.create(card_type="REVIEW", uid="SHARED-INV", serial_number="SHARED-INV")
+        last = self.assign(order, [{"recipient_id": rows[1].pk, "card_id": inventory.pk},
+                                   {"recipient_id": rows[2].pk, "new_card": {}}], group_id)
+        self.assertEqual(last.status_code, 200, last.data)
+        self.assertEqual(self.client.get(selector, {"review_group_id": group_id}).data["data"], [])
+        detail = self.client.get(group_url).data["data"]
+        self.assertEqual((detail["assigned"], detail["remaining"], detail["active"]), (3, 0, 0))
+        cards = detail["cards"]
+        self.assertEqual({card["review_group"] for card in cards}, {str(group_id)})
+        links = [card["programming_url"] for card in cards]
+        self.assertEqual(len(set(links)), 3)
+        paths = [reverse("nfc-cards-resolve", args=[unquote(urlsplit(url).path.rsplit("/", 1)[-1])]) for url in links]
+        programming = reverse("admin-card-programming", args=[cards[0]["id"]])
+        self.assertEqual(self.client.post(programming, {"confirmed": True}, format="json").status_code, 400)
+
+        self.client.force_authenticate(owner)
+        for card in cards:
+            response = self.client.post(reverse("nfc-cards-activate-assigned", args=[card["id"]]))
+            self.assertEqual(response.status_code, 200, response.data)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(paths[0], {"redirect": 1}).status_code, 404)
+
+        qr_url = None
+        for destination in (DESTINATION, REPLACEMENT):
+            self.client.force_authenticate(owner)
+            workspace = self.save_destination(group_id, destination)
+            self.assertEqual(workspace["qr_url"], qr_url or workspace["qr_url"])
+            qr_url = workspace["qr_url"]
+            self.client.force_authenticate(None)
+            for path in paths:
+                response = self.client.get(path, {"redirect": 1})
+                self.assertEqual((response.status_code, response["Location"]), (302, destination))
+                self.assertIn("no-store", response["Cache-Control"])
+
+        self.client.force_authenticate(admin)
+        self.assertEqual(self.client.post(programming, {"confirmed": True}, format="json").status_code, 200)
+        refreshed = self.client.get(group_url).data["data"]
+        self.assertEqual((refreshed["programmed"], refreshed["active"], refreshed["destination"]), (1, 3, REPLACEMENT))
+        self.assertEqual([card["programming_url"] for card in refreshed["cards"]], links)
+        self.assertEqual({card["business_name"] for card in refreshed["cards"]}, {"Restaurant"})
+
+    def test_individual_admin_group_rejects_other_slots_from_same_order(self):
+        _, order = self.pay(self.payload(3, "INDIVIDUAL"))
+        rows = list(order.recipients.all())
+        group_id = rows[1].pk
+        response = self.assign(order, [{"recipient_id": rows[0].pk, "new_card": {}},
+                                       {"recipient_id": group_id, "new_card": {}}], group_id)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(NfcCard.objects.count(), 0)
+        scoped = self.client.get(reverse("admin-order-fulfilment", args=[order.pk]), {"review_group_id": group_id}).data["data"]
+        self.assertEqual(scoped["purchased"], 1)
+        self.assertEqual([slot["id"] for group in scoped["groups"] for slot in group["slots"]], [group_id])
+        groups = self.client.get(reverse("admin-review-groups"), {"search": order.pk}).data["data"]
+        self.assertEqual({group["id"] for group in groups}, {str(row.pk) for row in rows})
+        self.assertEqual({group["configuration"] for group in groups}, {"INDIVIDUAL"})
 
     def test_review_cart_modes_and_secure_duplicate_recipient_validation(self):
         buyer = make_user(email="cart-review@example.com")

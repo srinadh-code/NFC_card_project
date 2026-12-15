@@ -199,6 +199,9 @@ class ReviewProgrammingTokenFlowTests(APITestCase):
         self.owner.is_active, self.owner.must_change_password = True, True
         self.owner.save(update_fields=["is_active", "must_change_password"])
         self.assertEqual(self.resolve(identifier).status_code, 404)
+        self.owner.must_change_password, self.owner.recipient_setup_required = False, True
+        self.owner.save(update_fields=["must_change_password", "recipient_setup_required"])
+        self.assertEqual(self.resolve(identifier).status_code, 404)
         self.assertEqual(TapEvent.objects.count(), 0)
 
     def test_saving_paid_allocation_without_physical_assignment_does_not_create_card_or_link(self):

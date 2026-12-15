@@ -49,6 +49,14 @@ back to Django's console backend). Set `EMAIL_HOST`/`EMAIL_HOST_USER`/
 - `GET /api/nfc/cards/mine/`, `POST /api/nfc/cards/activate/`, `POST /api/nfc/cards/<id>/activate-assigned/`, `GET /api/nfc/cards/<identifier>/` (public resolve)
 - `POST /api/payments/recipient-email-availability/` checks NFC recipient eligibility without email OTP; `POST /api/payments/checkout/cancel/` releases recipient reservations when a payment attempt is closed. Guest buyer email/mobile verification remains a separate checkout requirement.
 
+## Google Review card programming
+
+In Admin, open **Profiles → Google Review → View Details → View Assigned Cards & Programming**. Copy the programming URL for each physical card and write it with My NFC. Open or tap the card after the recipient has completed activation, the card is active, and the destination is configured. Confirm the test in Admin after the tap succeeds. Saving a new destination in the customer dashboard keeps the existing programming URL and QR link valid.
+
+The programming link uses `PUBLIC_NFC_BASE_URL` when set and `FRONTEND_URL` otherwise. For local browser testing, the default frontend origin is `http://localhost:5173`. Vite and the Vercel redirect function use `VITE_API_BASE_URL` to reach Django. A deployed frontend needs that API URL in its runtime environment as well as its build environment.
+
+For a physical phone tap, use a reachable development HTTPS origin or the deployed HTTPS frontend. `localhost` on a phone points to that phone. Write the permanent production HTTPS link to cards that will be distributed.
+
 ## Tests
 
 ```bash

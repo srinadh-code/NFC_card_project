@@ -127,9 +127,7 @@ class DeactivateCardView(APIView):
 
 class CardResolveView(APIView):
     """
-    Public endpoint an NFC tap / QR scan hits first. Resolves a card to its
-    owner's public profile URL only — never exposes any other card or
-    customer data.
+    Resolve an NFC tap or QR scan to its public destination without account data.
 
     Optional `?source=qr` distinguishes a QR-code scan from a plain NFC tap
     for analytics — a caller that omits it is assumed to be a direct NFC
@@ -137,6 +135,7 @@ class CardResolveView(APIView):
     """
 
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def get(self, request, identifier):
         if len(identifier) > 32:
