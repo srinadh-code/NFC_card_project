@@ -88,7 +88,7 @@ export function BulkRecipientFields({
                   value={recipients[index]?.email ?? ""}
                   onChange={(event) => onChange(index, "email", event.target.value)}
                   aria-invalid={Boolean(errors[index]?.email || (
-                    emailStatuses[index] && ["invalid", "allocated", "duplicate", "network-error", "rate-limited"].includes(emailStatuses[index].state)
+                    emailStatuses[index] && ["invalid", "allocated", "reserved", "duplicate", "network-error", "rate-limited"].includes(emailStatuses[index].state)
                   ))}
                 />
                 {(() => {
@@ -100,10 +100,10 @@ export function BulkRecipientFields({
                     return <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />Checking email availability...</p>
                   }
                   if (status?.state === "available") return null
-                  if (status?.state === "allocated") {
+                  if (status?.state === "allocated" || status?.state === "reserved") {
                     return (
                       <div role="status" className="space-y-0.5 text-sm text-destructive">
-                        <p className="flex items-center gap-1.5"><CircleX className="size-3.5" />Email Already Assigned</p>
+                        <p className="flex items-center gap-1.5"><CircleX className="size-3.5" />{status.state === "reserved" ? "Email Temporarily Reserved" : "Email Already Assigned"}</p>
                         <p>{message}</p>
                         {onRetryEmailCheck && <button type="button" className="font-medium underline" onClick={() => onRetryEmailCheck(status.email)}>Check again</button>}
                       </div>

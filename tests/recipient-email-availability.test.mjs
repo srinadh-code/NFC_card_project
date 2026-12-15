@@ -63,8 +63,9 @@ function createHarness(context, emails, buyerEmail = "", check = async () => ({ 
   let result
   let recipients = emails.map(recipient)
   let buyer = buyerEmail
+  let checkout = null
   function RecipientAvailabilityTestComponent() {
-    return useRecipientEmailAvailability(recipients, buyer)
+    return useRecipientEmailAvailability(recipients, buyer, checkout)
   }
   const same = (left, right) => left && right && left.length === right.length && left.every((value, index) => Object.is(value, right[index]))
   const harness = {
@@ -114,6 +115,7 @@ function createHarness(context, emails, buyerEmail = "", check = async () => ({ 
       buyer = nextBuyer
       return harness.render()
     },
+    updateCheckout(value) { checkout = value; return harness.render() },
     async flush() {
       for (let index = 0; index < 8; index++) {
         await Promise.resolve()
@@ -137,6 +139,33 @@ function createHarness(context, emails, buyerEmail = "", check = async () => ({ 
 }
 
 const recipient = (email) => ({ full_name: "Recipient", email, phone: "+447700900123" })
+
+test("own reservation uses its capability and cancellation discards the earlier unowned conflict", async context => {
+  let available = false
+  const hook = createHarness(context, ["owner@example.com"], "buyer@example.com", async (...args) => ({available: !!args[4] || available, reason: "reserved", message: "Temporary hold"}))
+  await hook.advance(600)
+  assert.equal(hook.result.statuses[0].state, "reserved")
+  hook.updateCheckout({checkout_id:"checkout-one",checkout_token:"signed-proof"})
+  await hook.advance(600)
+  assert.equal(hook.result.allAvailable, true)
+  assert.deepEqual(hook.calls[1][4], {checkout_id:"checkout-one",checkout_token:"signed-proof"})
+  available = true
+  hook.updateCheckout(null)
+  await hook.advance(600)
+  assert.equal(hook.calls.length, 3)
+  assert.equal(hook.result.statuses[0].state, "available")
+})
+
+test("a delayed unowned conflict cannot override the current checkout's available response", async context => {
+  const old = deferred()
+  const hook = createHarness(context, ["owner@example.com"], "buyer@example.com", (...args) => args[4] ? Promise.resolve({available:true}) : old.promise)
+  await hook.advance(600)
+  hook.updateCheckout({checkout_id:"checkout-one",checkout_token:"signed-proof"})
+  await hook.advance(600)
+  old.resolve({available:false,reason:"reserved",message:"Held"})
+  await hook.flush()
+  assert.equal(hook.result.allAvailable, true)
+})
 
 test("repeat recipients use backend target validation rather than new-email availability checks", async (context) => {
   const harness = createHarness(context, [])

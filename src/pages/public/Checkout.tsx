@@ -112,7 +112,18 @@ export default function Checkout() {
   const recipientProducts = associateRecipientProducts(bulkRecipients, validLines)
   const bulkRecipientCount = recipientProducts.length
   // GuestCheckout owns the guest checks; avoid a second set in this parent.
-  const recipientEmailAvailability = useRecipientEmailAvailability(customer ? recipientProducts : [], customer?.email ?? "")
+  const [activeCheckout, setActiveCheckout] = useState<RazorpayCheckout | null>(null)
+  const activeCheckoutRef = useRef<RazorpayCheckout | null>(null)
+  const cancellingCheckoutRef = useRef(false)
+  const recipientEmailAvailability = useRecipientEmailAvailability(customer ? recipientProducts : [], customer?.email ?? "", activeCheckout)
+  function rememberCheckout(checkout: RazorpayCheckout | null) {
+    activeCheckoutRef.current = checkout
+    setActiveCheckout(checkout)
+  }
+  useEffect(() => () => {
+    const checkout = activeCheckoutRef.current
+    if (checkout?.checkout_token) void paymentsApi.cancelCheckout(checkout.checkout_id, checkout.checkout_token).catch(() => {})
+  }, [])
   const [recipientErrors, setRecipientErrors] = useState<RecipientErrors[]>([])
   // Set -> the form dialog edits this address (e.g. to fix a PIN code that
   // failed verification); null -> it adds a new one.
@@ -235,7 +246,7 @@ export default function Checkout() {
   }
 
   async function confirmDummyPayment() {
-    if (!dummyCheckout || confirming) return
+    if (!dummyCheckout || confirming || cancellingCheckoutRef.current) return
     setConfirming(true)
     setDummyError(null)
     try {
@@ -253,23 +264,47 @@ export default function Checkout() {
     }
   }
 
+  async function cancelDummyPayment() {
+    if (!dummyCheckout || confirming || cancellingCheckoutRef.current) return
+    cancellingCheckoutRef.current = true
+    try {
+      const result = await paymentsApi.cancelCheckout(dummyCheckout.checkout_id, dummyCheckout.checkout_token)
+      if (!result.released) throw new Error("Payment is complete or awaiting reconciliation. Please check My Orders.")
+      rememberCheckout(null)
+      setDummyCheckout(null)
+      setDummyError(null)
+      recipientEmailAvailability.retry()
+    } catch (err) {
+      setDummyError(err instanceof Error ? err.message : "Couldn't cancel this payment. Please try again.")
+    } finally { cancellingCheckoutRef.current = false }
+  }
+
   async function payOnline(addressId: number, recipients: CheckoutRecipient[], purchaser: { full_name: string; phone: string }) {
     setPaying(true)
     let checkoutId: string | null = null
     try {
+      if (activeCheckoutRef.current?.provider === "RAZORPAY") throw new Error("Your previous payment is pending reconciliation. Please check My Orders before trying again.")
       if (!paymentConfig.data?.enabled && paymentConfig.data?.dummy_enabled) {
         setDummyError(null)
-        setDummyCheckout(await paymentsApi.createCustomerCheckout(addressId, "dummy", recipients, purchaser))
+        const checkout = await paymentsApi.createCustomerCheckout(addressId, "dummy", recipients, purchaser)
+        rememberCheckout(checkout)
+        setDummyCheckout(checkout)
         return
       }
       const checkout = await paymentsApi.createCustomerCheckout(addressId, "razorpay", recipients, purchaser)
+      rememberCheckout(checkout)
       checkoutId = checkout.checkout_id
       const paid = await payWithRazorpay(checkout, settings.site_name)
       finishOrder(await paymentsApi.verifyPayment(paid))
     } catch (err) {
       if (err instanceof PaymentCancelled || err instanceof PaymentFailed) {
         try {
-          if (checkoutId) await paymentsApi.cancelCheckout(checkoutId)
+          if (checkoutId) {
+            const result = await paymentsApi.cancelCheckout(checkoutId, activeCheckoutRef.current?.checkout_token)
+            if (!result.released) throw new Error("Payment is pending reconciliation. Your reservation is retained.")
+            rememberCheckout(null)
+            recipientEmailAvailability.retry()
+          }
           if (err instanceof PaymentCancelled) toast.info("Payment cancelled. You can try again whenever you're ready.")
           else toast.error(err.message)
         } catch {
@@ -740,7 +775,7 @@ export default function Checkout() {
         confirming={confirming}
         error={dummyError}
         onConfirm={confirmDummyPayment}
-        onCancel={() => setDummyCheckout(null)}
+        onCancel={() => void cancelDummyPayment()}
       />
 
       <AddressFormDialog

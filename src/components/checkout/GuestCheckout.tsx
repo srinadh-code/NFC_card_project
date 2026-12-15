@@ -146,7 +146,18 @@ export function GuestCheckout() {
   const availabilityBuyerEmail = viaMobile
     ? verifiedEmail?.destination ?? emailInput
     : contact?.destination ?? ""
-  const recipientEmailAvailability = useRecipientEmailAvailability(recipientProducts, availabilityBuyerEmail)
+  const [activeCheckout, setActiveCheckout] = useState<RazorpayCheckout | null>(null)
+  const activeCheckoutRef = useRef<RazorpayCheckout | null>(null)
+  const cancellingCheckoutRef = useRef(false)
+  const recipientEmailAvailability = useRecipientEmailAvailability(recipientProducts, availabilityBuyerEmail, activeCheckout)
+  function rememberCheckout(checkout: RazorpayCheckout | null) {
+    activeCheckoutRef.current = checkout
+    setActiveCheckout(checkout)
+  }
+  useEffect(() => () => {
+    const checkout = activeCheckoutRef.current
+    if (checkout?.checkout_token) void paymentsApi.cancelCheckout(checkout.checkout_id, checkout.checkout_token).catch(() => {})
+  }, [])
   const [recipientErrors, setRecipientErrors] = useState<BulkRecipientErrors>([])
   const [paying, setPaying] = useState(false)
   const [payError, setPayError] = useState<string | null>(null)
@@ -408,21 +419,29 @@ export function GuestCheckout() {
     setDetectingLocation(false)
     setPaying(true)
     try {
+      if (activeCheckoutRef.current?.provider === "RAZORPAY") throw new Error("Your previous payment is pending reconciliation. Please check My Orders before trying again.")
       if (useDummy) {
-        const checkout = await paymentsApi.createGuestCheckout({ ...payload, provider: "dummy" })
+        const checkout = await paymentsApi.createGuestCheckout({ ...payload, provider: "dummy", preview: true })
+        rememberCheckout(checkout)
         setDummy({ checkout, key: JSON.stringify(payload) })
         setDummyError(null)
         setDummyOpen(true)
         return
       }
       const checkout = await paymentsApi.createGuestCheckout(payload)
+      rememberCheckout(checkout)
       checkoutId = checkout.checkout_id
       const paid = await payWithRazorpay(checkout, settings.site_name)
       finishOrder(await paymentsApi.verifyPayment({ ...paid, email_verification_token: verifiedEmail!.token, session_ref: sessionRef }))
     } catch (err) {
       if (err instanceof PaymentCancelled || err instanceof PaymentFailed) {
         try {
-          if (checkoutId) await paymentsApi.cancelCheckout(checkoutId)
+          if (checkoutId) {
+            const result = await paymentsApi.cancelCheckout(checkoutId, activeCheckoutRef.current?.checkout_token)
+            if (!result.released) throw new Error("Payment is pending reconciliation. Your reservation is retained.")
+            rememberCheckout(null)
+            recipientEmailAvailability.retry()
+          }
           setPayError(err instanceof PaymentCancelled
             ? "Payment was cancelled. You can try again whenever you're ready."
             : err.message)
@@ -492,7 +511,7 @@ export function GuestCheckout() {
   }
 
   async function confirmDummyPayment() {
-    if (!dummy || confirming) return
+    if (!dummy || confirming || cancellingCheckoutRef.current) return
     setConfirming(true)
     setDummyError(null)
     try {
@@ -517,6 +536,23 @@ export function GuestCheckout() {
     } finally {
       setConfirming(false)
     }
+  }
+
+  async function cancelDummyPayment() {
+    if (!dummy || confirming || cancellingCheckoutRef.current) return
+    cancellingCheckoutRef.current = true
+    try {
+      const result = await paymentsApi.cancelCheckout(dummy.checkout.checkout_id, dummy.checkout.checkout_token)
+      if (!result.released) throw new Error("Payment is complete or awaiting reconciliation. Please check My Orders.")
+      rememberCheckout(null)
+      setDummy(null)
+      setDummyOpen(false)
+      setDummyError(null)
+      setPayError(null)
+      recipientEmailAvailability.retry()
+    } catch (err) {
+      setDummyError(err instanceof Error ? err.message : "Couldn't cancel this payment. Please try again.")
+    } finally { cancellingCheckoutRef.current = false }
   }
 
   // OTP verification is mandatory for guests — no verified contact, no checkout.
@@ -810,7 +846,7 @@ export function GuestCheckout() {
         confirming={confirming}
         error={dummyError}
         onConfirm={confirmDummyPayment}
-        onCancel={() => setDummyOpen(false)}
+        onCancel={() => void cancelDummyPayment()}
       />
     </form>
   )

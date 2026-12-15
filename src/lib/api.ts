@@ -3346,10 +3346,12 @@ export interface GuestCheckoutInput {
   phone_verification_token?: string
   session_ref: string
   provider?: PaymentProvider
+  preview?: boolean
 }
 
 export interface RazorpayCheckout {
   checkout_id: string
+  checkout_token?: string
   // null for a dummy (test) payment
   razorpay_order_id: string | null
   key_id: string
@@ -3408,7 +3410,7 @@ export const paymentsApi = {
   ) =>
     request<RazorpayCheckout>("/payments/razorpay/checkout/", {
       method: "POST",
-      body: { address_id: addressId, provider, ...(purchaserContact ? { purchaser_contact: purchaserContact } : {}), ...(recipients && recipients.length > 0 ? { recipients } : {}) },
+      body: { address_id: addressId, provider, ...(provider === "dummy" ? { preview: true } : {}), ...(purchaserContact ? { purchaser_contact: purchaserContact } : {}), ...(recipients && recipients.length > 0 ? { recipients } : {}) },
     }),
 
   // Completes a temporary test payment started with provider "dummy".
@@ -3416,20 +3418,21 @@ export const paymentsApi = {
   confirmDummyPayment: (checkoutId: string, amount: number, proof?: CheckoutSessionProof) =>
     request<VerifiedPayment>("/payments/dummy/confirm/", { method: "POST", body: { checkout_id: checkoutId, amount, ...proof }, auth: !proof }),
 
-  cancelCheckout: (checkoutId: string) =>
-    request<null>("/payments/checkout/cancel/", { method: "POST", body: { checkout_id: checkoutId }, auth: false }),
+  cancelCheckout: (checkoutId: string, checkoutToken?: string) =>
+    request<{ released: boolean; status: string }>("/payments/checkout/cancel/", { method: "POST", body: { checkout_id: checkoutId, checkout_token: checkoutToken }, auth: false }),
 
   verifyPayment: (data: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string } & Partial<CheckoutSessionProof>) =>
     request<VerifiedPayment>("/payments/razorpay/verify/", { method: "POST", body: data, auth: false }),
 }
 
 export const recipientEmailApi = {
-  check: (email: string, buyerEmail = "", cardType: CheckoutCardType = "CUSTOM", profileConfiguration: "INDIVIDUAL" | "SHARED" = "INDIVIDUAL") =>
-    request<{ available: boolean; message: string }>("/payments/recipient-email-availability/", {
+  check: (email: string, buyerEmail = "", cardType: CheckoutCardType = "CUSTOM", profileConfiguration: "INDIVIDUAL" | "SHARED" = "INDIVIDUAL", checkout?: Pick<RazorpayCheckout, "checkout_id" | "checkout_token">) =>
+    request<{ available: boolean; message: string; reason?: "available" | "reserved" | "allocated" }>("/payments/recipient-email-availability/", {
       method: "POST",
       body: {
         email: email.trim().toLowerCase(),
         card_type: cardType, profile_configuration: profileConfiguration,
+        ...(checkout?.checkout_token ? { checkout_id: checkout.checkout_id, checkout_token: checkout.checkout_token } : {}),
         ...(buyerEmail.trim() ? { buyer_email: buyerEmail.trim().toLowerCase() } : {}),
       },
     }),
