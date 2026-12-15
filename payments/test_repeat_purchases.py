@@ -5,9 +5,11 @@ from rest_framework.test import APITestCase
 from rest_framework.exceptions import ValidationError
 
 from accounts.models import User
+from admin_api.orders.services import assign_card_to_order
 from common.test_utils import make_user
 from customer_management.customer_cart.services import add_item
 from customer_management.customer_cart.models import CartItem
+from nfc_cards.models import NfcCard
 from orders.models import Order, RecipientEmailAllocation, RepeatPurchaseConsent
 from orders.repeat_purchases import validate_repeat_source
 from profiles.models import Profile
@@ -93,8 +95,6 @@ class RepeatPurchaseTests(APITestCase):
         self.assertEqual((self.source.user.password, self.source.profile.username), (password, username))
         again, _ = confirm_dummy_payment(session.public_id)
         self.assertEqual(again.order_id, order.pk)
-        from admin_api.orders.services import assign_card_to_order
-        from nfc_cards.models import NfcCard
         for row in order.recipients.all():
             card = NfcCard.objects.create(uid=f"REPEAT{row.pk}", serial_number=f"REPEAT{row.pk}")
             assign_card_to_order(order, card, recipient_id=row.pk)
@@ -140,6 +140,70 @@ class RepeatPurchaseTests(APITestCase):
         source = order.recipients.get()
         item = self.add(source.pk, buyer=order.customer)
         self.assertEqual(item.repeat_source_id, source.pk)
+
+    def test_individual_profile_can_buy_replacements_without_changing_the_original_card(self):
+        cache.clear()
+        _, original = self.pay(fixtures._guest_payload(email="self@example.com"))
+        source = original.recipients.get()
+        self.assertEqual(source.profile_configuration, "INDIVIDUAL")
+        card = NfcCard.objects.create(uid="ORIGINAL", serial_number="ORIGINAL")
+        assign_card_to_order(original, card, recipient_id=source.pk)
+        card.refresh_from_db()
+        original_url = card.programming_url
+        self.assertTrue(original_url)
+        admin = make_user(email="repeat-admin@example.com", role=User.Role.ADMIN)
+        identity_counts = (User.objects.count(), Profile.objects.count(), RecipientEmailAllocation.objects.count())
+        programming_urls = set()
+
+        for qty, original_status in ((1, NfcCard.Status.LOST), (2, NfcCard.Status.INACTIVE)):
+            with self.subTest(qty=qty, original_status=original_status):
+                card.status = original_status
+                card.save(update_fields=["status"])
+                self.client.force_authenticate(original.customer)
+                eligible = self.client.get(reverse("repeat-purchase-orders"))
+                self.assertIn(source.pk, {profile["source_id"] for order in eligible.data["data"] for profile in order["profiles"]})
+                added = self.client.post(reverse("customer-cart-items"), {
+                    "product_id": "PRD-NEXORA-CUSTOM", "card_type": "CUSTOM", "name": "Custom NFC Card",
+                    "color_name": "Black", "qty": qty, "repeat_source_id": source.pk,
+                }, format="json")
+                self.assertEqual(added.status_code, 201, added.content)
+                line = added.data["data"]["items"][0]
+                self.assertEqual((line["qty"], line["profile_configuration"], line["repeat_source_id"]), (qty, "SHARED", source.pk))
+                self.assertEqual(line["repeat_recipient"]["email"], source.email)
+                checkout = self.client.post(reverse("razorpay-checkout"), {
+                    "provider": "dummy", "address_id": original.customer.addresses.first().pk,
+                    "recipients": [line["repeat_recipient"]],
+                }, format="json")
+                self.assertEqual(checkout.status_code, 201, checkout.content)
+                paid = self.client.post(reverse("dummy-payment-confirm"), {
+                    field: checkout.data["data"][field] for field in ("checkout_id", "amount")
+                }, format="json")
+                self.assertEqual(paid.status_code, 200, paid.content)
+                order = Order.objects.get(pk=paid.data["data"]["order_id"])
+                self.assertNotEqual(order.pk, original.pk)
+                self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+                self.assertEqual(order.recipients.count(), qty)
+
+                self.client.force_authenticate(admin)
+                for row in order.recipients.all():
+                    self.assertEqual((row.email, row.user_id, row.profile_id), (source.email, source.user_id, source.profile_id))
+                    added_card = NfcCard.objects.create(uid=f"REPLACE{row.pk}", serial_number=f"REPLACE{row.pk}")
+                    assigned = self.client.post(reverse("admin-order-assign-card", args=[order.pk]), {
+                        "card_id": added_card.pk, "recipient_id": row.pk,
+                    }, format="json")
+                    self.assertEqual(assigned.status_code, 200, assigned.content)
+                    row.refresh_from_db()
+                    added_card.refresh_from_db()
+                    self.assertEqual(row.assigned_card_id, added_card.pk)
+                    self.assertEqual(added_card.user_id, source.user_id)
+                    self.assertTrue(added_card.programming_url)
+                    programming_urls.add(added_card.programming_url)
+                card.refresh_from_db()
+                source.refresh_from_db()
+                self.assertEqual((card.status, card.programming_url, source.assigned_card_id), (original_status, original_url, card.pk))
+                self.assertNotIn(original_url, programming_urls)
+        self.assertEqual(len(programming_urls), 3)
+        self.assertEqual((User.objects.count(), Profile.objects.count(), RecipientEmailAllocation.objects.count()), identity_counts)
 
     def test_read_only_recipient_cannot_be_changed_and_targets_do_not_merge(self):
         self.allow(); self.add()

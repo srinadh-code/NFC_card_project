@@ -1,23 +1,19 @@
-from django.db.models import Prefetch, Q
+from django.db.models import Q
 from rest_framework.views import APIView
 
+from admin_api.orders.queries import admin_order_queryset
 from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
-from orders.models import Order, OrderRecipient
+from orders.models import Order
 
 from .serializers import AdminPurchaserDetailSerializer, AdminPurchaserSerializer
 
 
 def purchaser_queryset():
-    # One paid parent order per row. Prefetch items and allocations separately
-    # so joins cannot multiply quantities or mix recipients from other orders.
-    recipients = OrderRecipient.objects.select_related("user__onboarding", "profile", "assigned_card")
     return (
-        Order.objects.filter(payment_status=Order.PaymentStatus.PAID)
-        .select_related("customer__onboarding", "checkout_session", "assigned_card")
-        .prefetch_related("items", Prefetch("recipients", queryset=recipients))
-        .order_by("-placed_at", "-pk")
+        admin_order_queryset().filter(payment_status=Order.PaymentStatus.PAID)
+        .select_related("assigned_card")
     )
 
 

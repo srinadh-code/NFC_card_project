@@ -5,8 +5,7 @@ Order of events:
 1. Payment succeeds (payments.services.fulfill) -> provision_customer().
    * New email: a CUSTOMER account is created *pending activation* — no
      usable password and `must_change_password` set. Only recipients get a
-     profile. Purchasers get a separate setup link after commit, including
-     purchasers who are also recipients.
+     profile. Purchasers who only buy for others get a setup link after commit.
    * Existing email: the order is attached to that account; nothing about
      the account changes.
 2. An admin moves the order to Processing (admin_api.orders) ->
@@ -433,6 +432,27 @@ def _issue_and_dispatch(onboarding, *, sync=False):
     dispatch_activation_email(onboarding.pk, raw_token, sync=sync, issued_at=issued_at)
 
 
+def _has_permanent_login(user):
+    if user.must_change_password:
+        return False
+    return (user.email_verified and user.has_usable_password()) or bool(
+        user.google_id and settings.GOOGLE_OAUTH_CLIENT_ID
+    )
+
+
+def recipient_setup_started(user):
+    """A live paid allocation whose recipient setup was started by Processing."""
+    from orders.models import Order
+
+    source_order_ids = CustomerOnboarding.objects.filter(
+        user=user, credentials_issued_at__isnull=False,
+    ).values("source_order_id")
+    return eligible_activation_recipients().filter(
+        user=user, order_id__in=source_order_ids, order__confirmed_at__isnull=False,
+        order__transactions__status=Order.PaymentStatus.PAID,
+    ).exclude(order__status__in=(Order.Status.PENDING, Order.Status.CANCELLED)).exists()
+
+
 def _start_activation_for_user(user, *, order, sync=False):
     with transaction.atomic():
         # Re-read activation state under a lock: completing setup while an
@@ -440,7 +460,22 @@ def _start_activation_for_user(user, *, order, sync=False):
         user = User.objects.select_for_update(no_key=True).get(pk=user.pk)
         if not user.is_active or user.role != User.Role.CUSTOMER:
             return "no_onboarding"
-        if not user.must_change_password and not user.recipient_setup_required:
+        has_login = _has_permanent_login(user)
+        if not user.recipient_activation_pending:
+            if has_login or user.pk != order.customer_id:
+                return "active"
+            # A self-buyer with no supported credential still needs a setup
+            # link, even if their account did not previously require one.
+            if order.status != order.Status.PROCESSING:
+                return "no_onboarding"
+            user.recipient_setup_required = True
+            user.save(update_fields=["recipient_setup_required"])
+        elif has_login:
+            if order.status != order.Status.PROCESSING or not order.transactions.filter(status=order.PaymentStatus.PAID).exists():
+                return "no_onboarding"
+            user.recipient_setup_required = False
+            user.save(update_fields=["recipient_setup_required"])
+            EmailOTP._supersede(user, EmailOTP.Purpose.ACTIVATE)
             return "active"
         onboarding, _ = CustomerOnboarding.objects.select_for_update().get_or_create(user=user)
         if onboarding.credentials_issued_at is not None:
@@ -470,19 +505,24 @@ def _email_product_context(user, order):
 
 def _render_card_ready(user, order):
     name = user.full_name or user.email
+    purchaser_recipient = order is not None and order.customer_id == user.pk
+    products = _email_product_context(user, order)
+    dashboard_path = "/google-review" if products["review_only"] else "/dashboard"
+    base = settings.FRONTEND_URL.rstrip("/")
     context = {
-        # accounts/emails/base.html's layout fields. No action_url: base.html
-        # would describe it as a single-use expiring link, and this email
-        # carries no credential at all — just the normal login page.
+        # The notice uses ordinary app routes. The base template reserves
+        # action_url for links that have a single-use expiry notice.
         "subject": CARD_READY_SUBJECT,
-        "heading": "Your NFC card is ready",
+        "heading": "Your customer account is ready!" if purchaser_recipient else "Your NFC card is ready",
         "name": name,
         # this email's own fields
         "customer_name": name,
         "login_email": user.email,
-        "login_url": f"{settings.FRONTEND_URL.rstrip('/')}/login",
+        "login_url": f"{base}/login",
+        "dashboard_url": f"{base}{dashboard_path}",
+        "purchaser_recipient": purchaser_recipient,
         "order_number": order.order_number if order is not None else "",
-        **_email_product_context(user, order),
+        **products,
     }
     return (
         render_to_string("accounts/emails/card_ready.html", context),
@@ -580,8 +620,8 @@ def start_activation_for_order(order, *, sync=False):
     happened: "sent" (link issued and email queued), "already_sent" (this
     account's activation was already started — nothing sent again),
     "active" (an existing, activated account — its password is never
-    touched; it gets a one-time card-ready email with a login link instead
-    of a set-password link) or "no_onboarding"."""
+    touched; it gets a one-time card-ready email with an ordinary app link)
+    or "no_onboarding"."""
     if order.payment_status != order.PaymentStatus.PAID:
         return "no_onboarding"
     ensure_recipient_accounts(order)
@@ -640,7 +680,14 @@ def purchaser_setup_eligible(user):
     ).exists()
 
 
-def purchaser_setup_state(user):
+def _buyer_is_recipient(order):
+    return order.recipients.filter(user_id=order.customer_id).exists()
+
+
+def purchaser_setup_state(order):
+    user = order.customer
+    if _buyer_is_recipient(order):
+        return "active" if _has_permanent_login(user) else "recipient"
     if not user.must_change_password:
         return "active"
     return "required" if purchaser_setup_eligible(user) else "recipient"
@@ -714,13 +761,14 @@ def deliver_purchaser_setup_email(user_id, raw_token):
 
 
 def start_purchaser_setup(order, session, *, sync=False):
-    """Schedule purchaser setup after verified payment; recover proven failures."""
+    """Schedule setup for purchaser-only orders after verified payment."""
     if (
         order.payment_status != order.PaymentStatus.PAID
         or session.status != session.Status.FULFILLED
         or session.order_id != order.pk
         or not session.email_verified
         or normalize_email(session.email) != normalize_email(order.customer.email)
+        or _buyer_is_recipient(order)
     ):
         return False
     return _issue_purchaser_setup(order.customer_id, reissue=False, sync=sync)

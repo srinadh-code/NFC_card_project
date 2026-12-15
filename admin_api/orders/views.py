@@ -1,37 +1,38 @@
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Q
 from rest_framework.views import APIView
 
 from accounts.models import User
 from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
+from nfc_cards.fulfilment import paid_orders
 from nfc_cards.models import NfcCard
-from orders.models import Order, OrderItem, OrderRecipient, Transaction
+from orders.models import Order, OrderItem, Transaction
 
+from .navigation import order_navigation
+from .queries import PurchaseConfiguration, admin_order_queryset
 from .serializers import (
     AdminOrderAssignCardSerializer,
     AdminOrderCreateSerializer,
+    AdminOrderNavigationSerializer,
     AdminOrderSerializer,
     AdminOrderStatusSerializer,
 )
 from .services import assign_card_to_order, apply_status_transition
 
 
-def admin_order_queryset():
-    recipient_rows = OrderRecipient.objects.select_related("user__onboarding", "profile", "assigned_card")
-    return Order.objects.select_related("customer__onboarding", "checkout_session").prefetch_related(
-        "items", Prefetch("recipients", queryset=recipient_rows)
-    )
+def _navigation_queryset():
+    return admin_order_queryset().annotate(review_inventory_eligible=Exists(paid_orders().filter(pk=OuterRef("pk"))))
 
 
 class AdminOrderListCreateView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request):
-        qs = admin_order_queryset()
+        qs = _navigation_queryset()
 
         search = request.query_params.get("search", "").strip()
         if search:
@@ -48,9 +49,15 @@ class AdminOrderListCreateView(APIView):
         if status_param and status_param in Order.Status.values:
             qs = qs.filter(status=status_param)
 
+        configuration = request.query_params.get("configuration", "").strip().upper()
+        if configuration in PurchaseConfiguration.values:
+            qs = qs.filter(purchase_configuration=configuration)
+
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
-        return paginator.get_paginated_response(AdminOrderSerializer(page, many=True).data)
+        return paginator.get_paginated_response(AdminOrderNavigationSerializer(
+            page, many=True, context={"configuration_targets": order_navigation(page)},
+        ).data)
 
     def post(self, request):
         serializer = AdminOrderCreateSerializer(data=request.data)
@@ -88,7 +95,7 @@ class AdminOrderListCreateView(APIView):
                 ]
             )
 
-        order.refresh_from_db()
+        order = admin_order_queryset().get(pk=order.pk)
         return success(AdminOrderSerializer(order).data, message="Order created.", status=201)
 
 
@@ -97,13 +104,13 @@ class AdminOrderDetailView(APIView):
 
     def get(self, request, pk):
         order = (
-            admin_order_queryset()
+            _navigation_queryset()
             .filter(pk=pk)
             .first()
         )
         if order is None:
             return error("Order not found.", status=404)
-        return success(AdminOrderSerializer(order).data)
+        return success(AdminOrderNavigationSerializer(order, context={"configuration_targets": order_navigation([order])}).data)
 
 
 class AdminOrderStatusView(APIView):
@@ -147,7 +154,7 @@ class AdminOrderStatusView(APIView):
             "partial_failure": "Order is Processing. Activation started for some recipients; check each recipient's status and retry any failures.",
             "failed": "Order is Processing, but activation could not be started for the recipients. Check their status and retry.",
         }.get(activation, "Order status updated.")
-        order.refresh_from_db()
+        order = admin_order_queryset().get(pk=order.pk)
         return success({**AdminOrderSerializer(order).data, "activation_result": activation}, message=message)
 
 
@@ -171,4 +178,5 @@ class AdminOrderAssignCardView(APIView):
         except ValueError as exc:
             return error(str(exc), status=400)
 
+        order = admin_order_queryset().get(pk=order.pk)
         return success(AdminOrderSerializer(order).data, message="Card assigned to order.")

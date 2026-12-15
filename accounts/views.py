@@ -44,8 +44,10 @@ from .serializers import (
 logger = logging.getLogger("accounts.auth")
 
 
-def _issue_tokens(user):
+def _issue_tokens(user, *, purchaser_checkout=None):
     refresh = ConfiguredRefreshToken.for_user(user)
+    if purchaser_checkout is not None and user.must_change_password:
+        refresh["purchaser_checkout"] = str(purchaser_checkout.public_id)
     return {"access": str(refresh.access_token), "refresh": str(refresh)}
 
 
@@ -66,11 +68,11 @@ def _dashboard_url_for(user):
     return "/dashboard" if is_recipient(user) else "/purchaser"
 
 
-def _auth_payload(user):
+def _auth_payload(user, *, purchaser_checkout=None):
     return {
         "user": UserSerializer(user).data,
         "dashboard_url": _dashboard_url_for(user),
-        **_issue_tokens(user),
+        **_issue_tokens(user, purchaser_checkout=purchaser_checkout),
     }
 
 
@@ -377,25 +379,34 @@ class AccountActivationCompleteView(APIView):
             if outcome != EmailOTP.LINK_VALID:
                 message, code = ACTIVATION_LINK_MESSAGES[outcome]
                 return error(message, errors={"code": code}, status=400)
+            recipient_activated = purpose == "recipient" or (
+                user.recipient_setup_required and onboarding.recipient_setup_started(user)
+            )
             user.set_password(data["new_password"])
             user.must_change_password = False
-            if purpose == "recipient":
+            if recipient_activated:
                 user.recipient_setup_required = False
             user.temporary_password_expires_at = None
             user.email_verified = True
             user.save(update_fields=["password", "must_change_password", "recipient_setup_required", "temporary_password_expires_at", "email_verified"])
             otp.is_used = True
             otp.save(update_fields=["is_used"])
-            # Completing purchaser login must not consume the independent
-            # recipient credential while recipient setup is still required.
-            if purpose == "recipient" or not user.recipient_setup_required:
+            # Either valid link can establish the password once Processing
+            # has made the paid recipient allocation eligible for activation.
+            if not user.recipient_setup_required:
                 EmailOTP._supersede(user, EmailOTP.Purpose.ACTIVATE)
             EmailOTP._supersede(user, EmailOTP.Purpose.PURCHASER)
             CustomerOnboarding.objects.filter(user=user).update(password_set_at=timezone.now())
         _blacklist_all_tokens_for_user(user)
         logger.info("auth.activation.completed user_id=%s", user.id)
+        result = {"email": user.email, "username": onboarding.username_for(user), "purpose": purpose}
+        # The single-use setup credential has proved this identity. Establish
+        # the existing session after retiring old refresh tokens, so a buyer
+        # can move straight into their newly activated customer capability.
+        if recipient_activated and user.orders.exists():
+            result["auth"] = _auth_payload(user)
         return success(
-            {"email": user.email, "username": onboarding.username_for(user), "purpose": purpose},
+            result,
             message="Your password is set and your account is active. You can now log in.",
         )
 

@@ -7,7 +7,7 @@ from rest_framework.test import APITestCase
 from accounts.models import User
 from common.test_utils import make_user
 from nfc_cards.models import NfcCard
-from orders.models import Order, OrderItem, OrderRecipient
+from orders.models import Order, OrderItem, OrderRecipient, Transaction
 from profiles.models import Profile
 
 
@@ -25,8 +25,13 @@ class AdminPurchaserTests(APITestCase):
             purchaser_phone=buyer.phone if phone is None else phone,
             payment_method=Order.PaymentMethod.RAZORPAY, shipping_line1="123 Main St", shipping_city="Hyderabad",
             shipping_state="Telangana", shipping_pincode="500001")
-        OrderItem.objects.create(order=order, product_id="custom", name="Custom card", card_type="CUSTOM", color="Black", qty=quantity, price="50.00")
+        if quantity is not None:
+            self.item(order, quantity)
         return order
+
+    def item(self, order, quantity, card_type="CUSTOM", mode="INDIVIDUAL", repeat_source=None):
+        return OrderItem.objects.create(order=order, product_id=card_type.lower(), name=f"{card_type} card", card_type=card_type,
+            profile_configuration=mode, repeat_source=repeat_source, color="Black", qty=quantity, price="50.00")
 
     def recipient(self, order, user, name=None, card=None):
         return OrderRecipient.objects.create(order=order, user=user, profile=Profile.ensure_for_user(user),
@@ -49,6 +54,133 @@ class AdminPurchaserTests(APITestCase):
             self.assertEqual(Decimal(row["total_amount_paid"]), order.total)
         self.buyer.refresh_from_db()
         self.assertEqual(self.buyer.full_name, "Rahul")
+
+    def test_configuration_matches_in_both_admin_lists_and_purchase_details(self):
+        original = self.order(None)
+        self.item(original, 1)
+        self.item(original, 1, card_type="WOODEN")
+        source = self.recipient(original, self.buyer)
+        source.card_type = "CUSTOM"
+        source.save(update_fields=["card_type"])
+        OrderRecipient.objects.create(order=original, card_type="WOODEN", name="Second recipient", email="wooden@example.com")
+        repeat = self.order(None)
+        self.item(repeat, 2, mode="SHARED", repeat_source=source)
+
+        shared = self.order(None)
+        self.item(shared, 1, mode="SHARED")
+        shared_review = self.order(None)
+        self.item(shared_review, 3, card_type="REVIEW", mode="SHARED")
+        individual_review = self.order(None)
+        self.item(individual_review, 3, card_type="REVIEW")
+        OrderRecipient.objects.create(order=individual_review, card_type="REVIEW", name="Owner", email="review@example.com")
+
+        mixed = self.order(None)
+        self.item(mixed, 2, mode="SHARED", repeat_source=source)
+        self.item(mixed, 3, card_type="REVIEW", mode="SHARED")
+        legacy = self.order(3)
+        empty = self.order(None)
+        self.item(empty, 1, card_type="RETIRED", mode="")
+        expected = {original.pk: "INDIVIDUAL_PROFILE", repeat.pk: "EXISTING_PROFILE", shared.pk: "SHARED_PROFILE",
+                    shared_review.pk: "SHARED_REVIEW", individual_review.pk: "INDIVIDUAL_REVIEW", mixed.pk: "MIXED",
+                    legacy.pk: "LEGACY", empty.pk: "LEGACY"}
+
+        for endpoint in ("admin-orders", "admin-purchasers"):
+            with self.assertNumQueries(4):
+                response = self.client.get(reverse(endpoint))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual({row["id"]: row["purchase_configuration"] for row in response.data["data"]}, expected)
+        for configuration in set(expected.values()):
+            response = self.client.get(reverse("admin-orders"), {"configuration": configuration})
+            self.assertEqual({row["id"] for row in response.data["data"]}, {pk for pk, value in expected.items() if value == configuration})
+
+        detail = self.client.get(reverse("admin-purchaser-detail", args=[mixed.pk])).data["data"]
+        self.assertEqual(detail["purchase_configuration"], "MIXED")
+        self.assertEqual(detail["order"]["purchase_configuration"], "MIXED")
+        items = {item["purchase_configuration"]: item for item in detail["order"]["items"]}
+        self.assertEqual({key: item["qty"] for key, item in items.items()}, {"EXISTING_PROFILE": 2, "SHARED_REVIEW": 3})
+        self.assertEqual(items["EXISTING_PROFILE"]["previous_order"], original.order_number)
+        self.assertEqual(items["EXISTING_PROFILE"]["existing_profile_id"], source.profile_id)
+
+    def test_configuration_filter_runs_before_pagination_and_combines_with_status_and_search(self):
+        matching = [self.order(None) for _ in range(2)]
+        for order in matching:
+            self.item(order, 1, mode="SHARED")
+        self.order(2)  # A newer legacy order must not consume the first filtered page.
+        url = reverse("admin-orders")
+        filters = {"configuration": "SHARED_PROFILE", "status": "PENDING", "page_size": 1}
+        first = self.client.get(url, filters).data
+        second = self.client.get(url, {**filters, "page": 2}).data
+        self.assertEqual(first["pagination"]["count"], 2)
+        self.assertEqual(first["pagination"]["num_pages"], 2)
+        self.assertEqual([first["data"][0]["id"], second["data"][0]["id"]], [order.pk for order in reversed(matching)])
+        searched = self.client.get(url, {**filters, "search": matching[0].order_number}).data
+        self.assertEqual([row["id"] for row in searched["data"]], [matching[0].pk])
+        self.assertEqual(self.client.get(url, {**filters, "status": "CANCELLED"}).data["data"], [])
+
+    def test_navigation_follows_repeat_ancestry_and_batches_orders_on_the_page(self):
+        first, second = self.order(1), self.order(1)
+        owner = make_user("another-owner@example.com")
+        roots = [self.recipient(first, self.buyer), self.recipient(second, owner)]
+        OrderRecipient.objects.filter(pk__in=[source.pk for source in roots]).update(card_type="CUSTOM")
+        interim = self.order(None)
+        interim_sources = []
+        for source in roots:
+            self.item(interim, 1, mode="SHARED", repeat_source=source)
+            interim_sources.append(OrderRecipient.objects.create(order=interim, user=source.user, profile=source.profile,
+                name=source.name, email=source.email, card_type="CUSTOM", profile_configuration="SHARED", repeat_source=source))
+        self.order(1)  # The nearest unrelated order is irrelevant.
+        latest = [self.order(None), self.order(None)]
+        Order.objects.filter(pk__in=[order.pk for order in latest]).update(status=Order.Status.PROCESSING)
+        for order in latest:
+            for source in interim_sources:
+                self.item(order, 2, mode="SHARED", repeat_source=source)
+
+        with self.assertNumQueries(5):  # Four list queries and one batched ancestor lookup.
+            listed = self.client.get(reverse("admin-orders"), {"status": "PROCESSING"}).data["data"]
+        targets = {row["id"]: row["configuration_targets"] for row in listed}
+        expected = [{"kind": "order", "id": order.pk, "label": order.order_number} for order in (first, second)]
+        for order in latest:
+            self.assertCountEqual(targets[order.pk], expected)
+        detail = self.client.get(reverse("admin-order-detail", args=[latest[0].pk]))
+        self.assertCountEqual(detail.data["data"]["configuration_targets"], expected)
+
+    def test_navigation_uses_profile_and_review_fulfilment_ids(self):
+        another = make_user("another-profile@example.com")
+        individual, shared, review, shared_review, legacy = [self.order(None) for _ in range(5)]
+        self.item(individual, 2)
+        individual_rows = [self.recipient(individual, user) for user in (self.buyer, another)]
+        self.item(shared, 2, mode="SHARED")
+        for _ in range(2):
+            OrderRecipient.objects.create(order=shared, profile=self.buyer.profile, user=self.buyer, name=self.buyer.full_name,
+                email=self.buyer.email, card_type="CUSTOM", profile_configuration="SHARED", shared_group="0")
+        self.item(legacy, 1)
+
+        anchors = {}
+        for order, quantity, mode in ((review, 1, "INDIVIDUAL"), (shared_review, 2, "SHARED")):
+            self.item(order, quantity, card_type="REVIEW", mode=mode)
+            Transaction.objects.create(order=order, amount="100.00", status="PAID", method="RAZORPAY")
+            rows = []
+            for index in range(quantity):
+                card = NfcCard.objects.create(uid=f"REVIEW-{order.pk}", serial_number=f"REVIEW-{order.pk}",
+                    card_type="REVIEW", user=self.buyer, status="ASSIGNED") if index == 0 and mode == "INDIVIDUAL" else None
+                rows.append(OrderRecipient.objects.create(order=order, user=self.buyer, name=self.buyer.full_name, email=self.buyer.email,
+                    card_type="REVIEW", profile_configuration=mode, shared_group="0" if mode == "SHARED" else "", assigned_card=card))
+            anchors[order.pk] = rows
+
+        response = self.client.get(reverse("admin-orders"))
+        targets = {row["id"]: row["configuration_targets"] for row in response.data["data"]}
+        self.assertEqual({target["id"] for target in targets[individual.pk]}, {row.profile_id for row in individual_rows})
+        self.assertEqual([target["id"] for target in targets[shared.pk]], [self.buyer.profile.pk])
+        self.assertEqual(targets[legacy.pk], [])
+        for order in (review, shared_review):
+            rows = anchors[order.pk]
+            target, = targets[order.pk]
+            self.assertEqual(target["id"], rows[0].pk)
+            self.assertEqual(target["recipient_ids"], [row.pk for row in rows])
+            self.assertEqual(target["inventory_group"], f"review:{rows[0].pk}" if order == review else None)
+        self.client.force_authenticate(self.buyer)
+        self.assertEqual(self.client.get(reverse("admin-orders")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin-order-detail", args=[review.pk])).status_code, 403)
 
     def test_identical_purchaser_contacts_still_produce_three_rows(self):
         orders = [self.order(quantity, name="Srinadh") for quantity in (3, 1, 3)]

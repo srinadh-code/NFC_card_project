@@ -53,6 +53,30 @@ def _activated_customer(request):
     return None
 
 
+def _verified_purchaser_auth(request, session):
+    """Payment references alone must never become login credentials.
+
+    Reuse the checkout's email OTP proof, bound to its browser session ref.
+    This helper is called only after signature/amount/payment validation.
+    Webhooks never issue browser sessions.
+    """
+    if (
+        not session.email_verified or not session.order.customer.is_active
+        or session.email.strip().lower() != session.order.customer.email.strip().lower()
+    ):
+        return None
+    if session.order.customer.role != User.Role.CUSTOMER:
+        return None
+    proof = request.data.get("email_verification_token")
+    session_ref = request.data.get("session_ref", "")
+    if not isinstance(proof, str) or not isinstance(session_ref, str):
+        return None
+    if not verification.check_token(CheckoutVerification.Channel.EMAIL, session.email, proof, session_ref):
+        return None
+    from accounts.views import _auth_payload
+    return _auth_payload(session.order.customer, purchaser_checkout=session)
+
+
 class GuestContactSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=150)
     email = serializers.EmailField()
@@ -331,7 +355,8 @@ class RazorpayVerifyView(APIView):
                 # True while the account is waiting for its first password
                 # setup — the page then points the buyer to their inbox.
                 "account_created": account_created or order.customer.must_change_password,
-                "purchaser_setup": purchaser_setup_state(order.customer),
+                "purchaser_setup": purchaser_setup_state(order),
+                "purchaser_auth": _verified_purchaser_auth(request, session),
                 "payment_method": order.payment_method,
             },
             message="Payment verified. Your order is confirmed.",
@@ -369,7 +394,8 @@ class DummyPaymentConfirmView(APIView):
                 "email": session.email,
                 "account_created": account_created or order.customer.must_change_password,
                 "payment_method": order.payment_method,
-                "purchaser_setup": purchaser_setup_state(order.customer),
+                "purchaser_setup": purchaser_setup_state(order),
+                "purchaser_auth": _verified_purchaser_auth(request, session),
             },
             message="Test payment completed. Your order is confirmed.",
         )
