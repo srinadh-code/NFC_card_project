@@ -37,6 +37,7 @@ from .profiles.views import (
     AdminProfileListCreateView,
     AdminProfileSuspendView,
 )
+from .profiles.review import AdminReviewGroupDetailView, AdminReviewGroupListView
 from .reports.views import (
     AdminCustomerReportView,
     AdminOrderReportView,
@@ -87,6 +88,8 @@ urlpatterns = [
     path("cards/<int:pk>/mark-lost/", AdminCardMarkLostView.as_view(), name="admin-card-mark-lost"),
     # Profiles
     path("profiles/", AdminProfileListCreateView.as_view(), name="admin-profiles"),
+    path("profiles/review-groups/", AdminReviewGroupListView.as_view(), name="admin-review-groups"),
+    path("profiles/review-groups/<str:group_id>/", AdminReviewGroupDetailView.as_view(), name="admin-review-group-detail"),
     path("profiles/<int:pk>/", AdminProfileDetailView.as_view(), name="admin-profile-detail"),
     path("profiles/<int:pk>/activate/", AdminProfileActivateView.as_view(), name="admin-profile-activate"),
     path("profiles/<int:pk>/suspend/", AdminProfileSuspendView.as_view(), name="admin-profile-suspend"),

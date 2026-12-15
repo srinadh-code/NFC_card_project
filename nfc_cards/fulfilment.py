@@ -3,6 +3,7 @@ from django.db.models import Exists, OuterRef, Prefetch, Q
 
 from common.card_products import DIGITAL_CARD_TYPES, recipient_card_type
 from orders.models import Order, OrderRecipient, Transaction
+from .models import NfcCard
 
 
 def paid_orders():
@@ -56,31 +57,68 @@ def valid_assignment(row, card_type):
     return bool(card and row.user_id and card.user_id == row.user_id and card.card_type == card_type)
 
 
+def review_partitions(item, rows, valid):
+    if not valid or item.card_type != NfcCard.CardType.REVIEW or not rows:
+        return []
+    return [rows] if item.profile_configuration == "SHARED" else [[row] for row in rows]
+
+
 def profile_url(profile):
     return profile.public_url if profile else None
 
 
-def card_details(card, *, order, recipient=None):
+def card_details(card, *, order, recipient=None, review_anchor=None):
     profile = ((recipient.profile if recipient else None) or getattr(card.user, "profile", None)) if card.card_type in DIGITAL_CARD_TYPES else None
-    return {
+    details = {
         "id": card.pk, "uid": card.uid, "serial_number": card.serial_number,
         "status": card.status, "programmed_at": card.programmed_at,
         "programming_url": card.programming_url,
         "recipient_name": recipient.name if recipient else card.user.full_name,
         "profile_id": profile.pk if profile else None,
         "profile_url": profile_url(profile), "profile_path": profile.public_url_path if profile else None,
-        "order_id": order.pk, "order_number": order.order_number,
+        "order_id": order.pk if order else None, "order_number": order.order_number if order else None,
         "card_type": card.card_type,
         "configuration": recipient.profile_configuration if recipient else "INDIVIDUAL",
-        "review_group": (recipient.shared_group if recipient.profile_configuration == "SHARED" else str(recipient.pk)) if recipient and card.card_type == "REVIEW" else None,
+        "review_group": None,
     }
+    if card.card_type == NfcCard.CardType.REVIEW:
+        from .review_groups import review_card_unavailable, saved_review_destination
+
+        group_id, business, url = None, "", ""
+        if review_anchor:
+            group_id, business, url = str(review_anchor.pk), review_anchor.review_business_name, review_anchor.review_url
+        elif recipient is None:
+            group_id = f"legacy:{card.user_id}"
+            legacy_profile = getattr(card.user, "profile", None)
+            if legacy_profile:
+                business, url = legacy_profile.google_review_business_name, legacy_profile.google_review_url
+        unavailable = review_card_unavailable(card, saved_review_destination(url))
+        details.update(
+            review_group=group_id,
+            configuration=recipient.profile_configuration if review_anchor else "LEGACY",
+            business_name=business,
+            review_unavailable=unavailable,
+            can_confirm_programming=bool(order and not unavailable and details["programming_url"]),
+        )
+    return details
 
 
-def order_fulfilment(order):
+def order_fulfilment(order, *, review_group_id=None, eligible=True):
     groups = []
     item_groups = item_recipient_groups(order)
     legacy = not list(order.recipients.all()) and len(item_groups) == 1 and item_groups[0][0].qty == 1
     for item, rows, valid in item_groups:
+        review_anchors = {
+            row.pk: members[0]
+            for members in review_partitions(item, rows, valid and eligible)
+            if members[0].user_id
+            for row in members
+        }
+        if review_group_id is not None:
+            rows = [row for row in rows if row.pk in review_anchors and review_anchors[row.pk].pk == review_group_id]
+            if not rows:
+                continue
+        purchased = len(rows) if review_group_id is not None else item.qty
         slots = []
         for row in rows:
             assigned = valid_assignment(row, item.card_type)
@@ -91,8 +129,9 @@ def order_fulfilment(order):
                 "id": row.pk, "name": row.name, "email": row.email, "user_id": row.user_id,
                 "profile_id": row.profile_id if item.card_type in DIGITAL_CARD_TYPES else None, "profile_url": profile_url(row.profile) if item.card_type in DIGITAL_CARD_TYPES else None,
                 "profile_path": row.profile.public_url_path if row.profile_id and item.card_type in DIGITAL_CARD_TYPES else None,
+                "review_group_id": review_anchors[row.pk].pk if row.pk in review_anchors else None,
                 "assignable": valid and profile_valid and bool(row.user_id) and row.assigned_card_id is None,
-                "card": card_details(row.assigned_card, order=order, recipient=row) if assigned else None,
+                "card": card_details(row.assigned_card, order=order, recipient=row, review_anchor=review_anchors.get(row.pk)) if assigned else None,
             })
         if legacy:
             card = order.assigned_card
@@ -106,10 +145,10 @@ def order_fulfilment(order):
         groups.append({
             "id": item.pk, "product_name": item.name, "card_type": item.card_type,
             "color": item.color, "configuration": "EXISTING" if item.repeat_source_id else item.profile_configuration,
-            "purchased": item.qty, "assigned": assigned, "remaining": item.qty - assigned,
+            "purchased": purchased, "assigned": assigned, "remaining": purchased - assigned,
             "programmed": programmed, "programming_remaining": assigned - programmed,
             "digital_profiles": len({row.profile_id or (row.email.strip().lower()) for row in rows}) if item.card_type in DIGITAL_CARD_TYPES else 0,
-            "review_destinations": (1 if item.profile_configuration == "SHARED" else item.qty) if item.card_type == "REVIEW" else 0,
+            "review_destinations": (1 if item.profile_configuration == "SHARED" else purchased) if item.card_type == "REVIEW" else 0,
             "valid": valid, "slots": slots,
         })
     return {

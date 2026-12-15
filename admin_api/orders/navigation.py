@@ -1,5 +1,5 @@
 from common.card_products import CARD_TYPES, DIGITAL_CARD_TYPES, REVIEW_CARD_TYPE
-from nfc_cards.fulfilment import item_recipient_groups, valid_assignment
+from nfc_cards.fulfilment import item_recipient_groups, review_partitions, valid_assignment
 from orders.models import OrderRecipient
 
 from .queries import PurchaseConfiguration as Configuration
@@ -62,19 +62,16 @@ def _review_targets(order):
         return []
     targets = []
     for item, rows, valid in item_recipient_groups(order):
-        if not valid or item.card_type != REVIEW_CARD_TYPE:
-            continue
-        shared = item.profile_configuration == "SHARED"
-        for members in ([rows] if shared else [[row] for row in rows]):
-            if not members:
-                continue
+        for members in review_partitions(item, rows, valid):
             anchor = members[0]
+            eligible = order.review_inventory_eligible and anchor.user_id is not None
             inventory_group = (
-                f"review:{anchor.pk}" if order.review_inventory_eligible and anchor.user_id
+                f"review:{anchor.pk}" if eligible
                 and any(valid_assignment(row, REVIEW_CARD_TYPE) for row in members) else None
             )
             targets.append({"kind": "review", "id": anchor.pk, "label": f"{anchor.name} · #{anchor.pk}",
-                            "recipient_ids": [row.pk for row in members], "inventory_group": inventory_group})
+                            "recipient_ids": [row.pk for row in members], "inventory_group": inventory_group,
+                            "review_group_id": anchor.pk if eligible else None})
     return targets
 
 

@@ -19,12 +19,12 @@ def _device_from_user_agent(user_agent: str) -> str:
     return TapEvent.Device.OTHER
 
 
-def _visitor_hash(request) -> str:
+def _visitor_hash(request, *, visitor_key="") -> str:
     """Irreversible, privacy-preserving stand-in for "who is this" — never
     stores the raw IP. Salted per-day so the same visitor hashes
     differently tomorrow, which is enough to approximate unique-visitor
     counts within a reporting window without retaining identifying data."""
-    ip = request.META.get("REMOTE_ADDR", "")
+    ip = visitor_key or request.META.get("REMOTE_ADDR", "")
     user_agent = request.META.get("HTTP_USER_AGENT", "")
     day_salt = timezone.now().strftime("%Y-%m-%d")
     raw = f"{ip}|{user_agent}|{day_salt}|{settings.SECRET_KEY}"
