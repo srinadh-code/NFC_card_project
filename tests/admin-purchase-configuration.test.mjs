@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { createServer } from 'vite'
 
-let vite, api, purchaserApi, Orders, Purchasers, Details
+let vite, api, purchaserApi, Orders, Purchasers, Details, Profiles
 const originalFetch = globalThis.fetch
 const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -24,6 +24,7 @@ before(async () => {
   Orders = (await vite.ssrLoadModule('/src/pages/admin/Orders.tsx')).default
   Purchasers = (await vite.ssrLoadModule('/src/pages/admin/Purchasers.tsx')).default
   Details = (await vite.ssrLoadModule('/src/pages/admin/PurchaserDetails.tsx')).default
+  Profiles = (await vite.ssrLoadModule('/src/pages/admin/Profiles.tsx')).default
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { pathname: '/admin/orders' } } })
 })
 after(async () => {
@@ -75,6 +76,8 @@ test('Orders configuration actions use stored IDs and leave missing relationship
     ['EXISTING_PROFILE', [{ kind: 'order', id: 17, label: 'NXTRK123456' }, { kind: 'order', id: 8, label: 'NXTRK654321' }]],
     ['INDIVIDUAL_REVIEW', [{ kind: 'review', id: 61, label: 'Individual', recipient_ids: [61], inventory_group: 'review:61' }]],
     ['SHARED_REVIEW', [{ kind: 'review', id: 62, label: 'Shared', recipient_ids: [62, 63], inventory_group: null }]],
+    ['SHARED_REVIEW', [{ kind: 'review', id: 64, label: 'Shared', recipient_ids: [64, 65], inventory_group: null, review_group_id: 64 }]],
+    ['INDIVIDUAL_REVIEW', [{ kind: 'review', id: 66, label: 'Individual', recipient_ids: [66], inventory_group: 'review:66', review_group_id: 66 }]],
     ['MIXED', []], ['SHARED_PROFILE', []], ['LEGACY', []],
   ]
   const rows = cases.map(([configuration, targets], index) => ({
@@ -85,12 +88,40 @@ test('Orders configuration actions use stored IDs and leave missing relationship
   assert.match(html, /href="\/admin\/profiles\?profile=312"/)
   assert.match(html, /href="\/admin\/profiles\?profile=974"/)
   assert.match(html, /href="\/admin\/cards\?view=profiles&amp;group=review%3A61"/)
+  assert.match(html, /href="\/admin\/profiles\?tab=google-review&amp;reviewGroup=64"/)
+  assert.match(html, /href="\/admin\/profiles\?tab=google-review&amp;reviewGroup=66"/)
   assert.match(html, /<button[^>]*title="View original order"[^>]*>Existing Profile/)
   assert.match(html, /<button[^>]*aria-haspopup="menu"[^>]*title="View original order · choose a record"[^>]*>Existing Profile/)
   assert.match(html, /<button[^>]*title="View shared review group"[^>]*>Shared Review/)
   assert.match(html, /<button[^>]*title="View order configuration breakdown"[^>]*>Mixed Order/)
   assert.match(html, /<span[^>]*title="No connected record is available for this purchase"[^>]*>Shared Profile/)
   assert.match(html, /<span[^>]*title="Configuration details were not recorded for this order"[^>]*>Legacy/)
+})
+
+test('Profiles keeps Digital Profiles as default and renders Review counts and scoped assignment links', () => {
+  const group = { id: '42', recipient_name: 'Restaurant Owner', recipient_email: 'owner@example.com', business_name: 'Water Restaurant', destination: 'https://maps.google.com/?cid=12345', configuration: 'SHARED', purchased: 3, assigned: 1, remaining: 2,
+    orders: [{ id: 9, recipient_id: 43, order_number: 'ORDER-9', assignable: true }] }
+  const profile = { id: '17', fullName: 'Profile Owner', email: 'profile@example.com', username: 'profile-owner', status: 'Active', createdOn: '2026-12-14',
+    fulfilment: { configurations: ['SHARED'], purchased: 3, assigned: 1, remaining: 2, orders: [{ id: 21, recipient_id: 32, remaining: 2 }] } }
+  const digital = render(Profiles, '/admin/profiles', ['admin-profiles', '', 1], { data: [profile], count: 12, numPages: 2 })
+  assert.match(digital, /<h1[^>]*>Profiles<\/h1><p[^>]*>12 digital profiles<\/p><\/div><button[^>]*>.*Add Profile<\/button><\/div><div[^>]*role="tablist"/)
+  assert.deepEqual([...digital.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
+    'Profile ID', 'Customer', 'Profile Link', 'Configuration', 'Purchased', 'Assigned', 'Remaining', 'Status', 'Created On', 'Actions',
+  ])
+  assert.match(digital, /role="tab" aria-selected="true"[^>]*>Digital Profiles<\/button>/)
+  assert.match(digital, /placeholder="Search by name, username, or ID\.\.\."/)
+  assert.match(digital, /href="\/u\/profile-owner"/)
+  assert.match(digital, /href="\/admin\/cards\?assign=1&amp;profile=17&amp;order=21&amp;recipient=32"/)
+  for (const action of ['View', 'Edit', 'Suspend']) assert.match(digital, new RegExp(`title="${action}"`))
+  assert.match(digital, /Showing 1-10 of 12/)
+  assert.doesNotMatch(digital, /Review Group ID|Google Review groups/)
+  const review = render(Profiles, '/admin/profiles?tab=google-review', ['admin-review-groups', '', 1], { data: [group, { ...group, id: '45', business_name: '', configuration: 'INDIVIDUAL', destination: null, orders: [] }], count: 2, numPages: 1 }, '/admin/profiles')
+  assert.match(review, /2 Google Review groups/)
+  assert.match(review, /Water Restaurant/)
+  assert.match(review, /Shared Business Review/)
+  assert.match(review, /Awaiting Setup/)
+  assert.match(review, /href="\/admin\/cards\?assign=1&amp;reviewGroup=42&amp;order=9&amp;recipient=43"/)
+  assert.doesNotMatch(review, /Add Profile|12 digital profiles|Profile ID/)
 })
 
 test('Purchasers links each compact label to its purchase ID alongside the card count', async () => {

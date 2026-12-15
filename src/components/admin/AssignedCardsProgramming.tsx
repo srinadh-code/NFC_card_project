@@ -23,15 +23,25 @@ export function AssignedCardsProgramming({ cards }: { cards: FulfilmentCard[] })
     {!cards.length && <p className="text-sm text-muted-foreground">No physical cards assigned yet.</p>}
     {cards.map((card) => <div key={card.id} className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 text-sm"><p className="break-all font-mono font-medium">{card.uid}</p><p className="break-all text-muted-foreground">Serial: {card.serial_number}</p><p>{card.recipient_name} · {card.order_number}</p></div>
+        <div className="min-w-0 text-sm">
+          {card.card_type === "REVIEW" && card.business_name
+            ? <p className="break-all font-medium"><span className="font-mono">{card.uid}</span> · {card.business_name}</p>
+            : <p className="break-all font-mono font-medium">{card.uid}</p>}
+          <p className="break-all text-muted-foreground">Serial: {card.serial_number}</p>
+          <p>{card.recipient_name}{(card.card_type !== "REVIEW" || card.order_number) && <> · {card.order_number}</>}</p>
+        </div>
         <StatusBadge status={card.status.toLowerCase().replace(/^./, (value) => value.toUpperCase())} />
       </div>
-      {card.card_type === "REVIEW" && <p className="text-xs text-muted-foreground">{fulfilmentConfiguration(card.configuration ?? "INDIVIDUAL", card.card_type)}{card.review_group != null && ` / Review group: ${card.order_number}/${card.review_group}`}</p>}
+      {card.card_type === "REVIEW" && <>
+        <p className="text-xs text-muted-foreground">{fulfilmentConfiguration(card.configuration ?? "LEGACY", card.card_type)}{card.review_group && ` · Review group #${card.review_group}`}</p>
+        {card.review_unavailable && <p className="text-sm text-muted-foreground">{card.review_unavailable}</p>}
+        {!card.order_id && <p className="text-sm text-muted-foreground">An associated order is required to record a programming test.</p>}
+      </>}
       {card.profile_path && <a className="block break-all text-sm text-primary hover:underline" href={card.profile_url ?? card.profile_path} target="_blank" rel="noreferrer">Profile: {card.profile_path}</a>}
-      {card.programming_url ? <CopyLink url={card.programming_url} label="NFC Programming URL" copyLabel="Copy NFC Programming URL" readOnlyField openLabel="Open URL" /> : <p className="text-sm text-muted-foreground">Programming URL unavailable. Configure the public frontend URL for this environment.</p>}
+      {card.programming_url ? <CopyLink url={card.programming_url} label="NFC Programming URL" copyLabel="Copy NFC Programming URL" readOnlyField openLabel={card.card_type === "REVIEW" ? "Open Programming URL" : "Open URL"} /> : <p className="text-sm text-muted-foreground">Programming URL unavailable. Configure the public frontend URL for this environment.</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">{card.programmed_at ? `Confirmed ${new Date(card.programmed_at).toLocaleString()}` : "Awaiting programming and testing"}</p>
-        <Button type="button" size="sm" variant={card.programmed_at ? "outline" : "default"} disabled={mutation.isPending || (!card.programmed_at && !card.programming_url)} onClick={() => mutation.mutate({ id: card.id, confirmed: !card.programmed_at })}>
+        <Button type="button" size="sm" variant={card.programmed_at ? "outline" : "default"} disabled={mutation.isPending || (card.card_type === "REVIEW" && !card.order_id) || (!card.programmed_at && (!card.programming_url || card.can_confirm_programming === false))} onClick={() => mutation.mutate({ id: card.id, confirmed: !card.programmed_at })}>
           {card.programmed_at ? "Clear Confirmation" : "Mark Programmed and Tested"}
         </Button>
       </div>

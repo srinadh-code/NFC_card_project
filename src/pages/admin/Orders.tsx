@@ -172,6 +172,8 @@ export default function AdminOrders() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
     queryClient.invalidateQueries({ queryKey: ["admin-order"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-review-groups"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-review-group"] })
   }
 
   const statusMutation = useMutation({
@@ -208,8 +210,7 @@ export default function AdminOrders() {
   const assignCardMutation = useMutation({
     mutationFn: ({ orderId, cardId, recipientId }: { orderId: string; cardId: string; recipientId?: string }) => adminOrderApi.assignCard(orderId, cardId, recipientId),
     onSuccess: (_data, vars) => {
-      queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
-      queryClient.invalidateQueries({ queryKey: ["admin-order"] })
+      invalidate()
       queryClient.invalidateQueries({ queryKey: ["admin-cards"] })
       queryClient.invalidateQueries({ queryKey: ["admin-cards-unassigned"] })
       queryClient.invalidateQueries({ queryKey: ["admin-purchasers"] })
@@ -534,7 +535,9 @@ export default function AdminOrders() {
                   )}
                   {viewing.paymentStatus !== "Paid" && <p className="text-xs text-muted-foreground">Payment must be confirmed before physical cards can be assigned.</p>}
                   {fulfilment.data && <p className="text-xs text-muted-foreground">Remaining to assign: {fulfilment.data.remaining} · Programmed and tested: {fulfilment.data.programmed} · Programming remaining: {fulfilment.data.programming_remaining}</p>}
-                  <Button asChild variant="outline" size="sm"><Link to={`/admin/cards?assign=1&order=${viewing.id}`}>Manage NFC Card Assignment</Link></Button>
+                  {viewing.items.length === 1 && viewing.items[0].cardType === "Review" && !viewing.recipients?.length && canAssign(viewing)
+                    ? <Button variant="outline" size="sm" onClick={() => openAssignment(viewing)}>Assign Review Inventory Card</Button>
+                    : <Button asChild variant="outline" size="sm"><Link to={`/admin/cards?assign=1&order=${viewing.id}`}>Manage NFC Card Assignment</Link></Button>}
                   {fulfilment.isError && <Button variant="outline" size="sm" onClick={() => fulfilment.refetch()}>Retry programming details</Button>}
                   {fulfilment.data && <AssignedCardsProgramming cards={fulfilment.data.groups.flatMap((group) => group.slots.flatMap((slot) => slot.card ? [slot.card] : []))} />}
                 </div>

@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog,
   DialogContent,
@@ -26,6 +27,7 @@ import { TablePagination } from "@/components/admin/TablePagination"
 import { ApiError, adminProfileApi, adminCustomerApi, fulfilmentConfiguration, type AdminManagedProfile } from "@/lib/api"
 import { CopyLink } from "@/components/common/CopyLink"
 import { AssignedCardsProgramming } from "@/components/admin/AssignedCardsProgramming"
+import { AdminReviewGroups } from "@/components/admin/AdminReviewGroups"
 import { formatDate } from "@/lib/mock-api"
 import type { Profile } from "@/types"
 
@@ -45,6 +47,8 @@ function assignmentLink(profile: AdminManagedProfile, entry?: NonNullable<AdminM
 export default function AdminProfiles() {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
+  const tab = searchParams.get("tab") === "google-review" ? "google-review" : "digital"
+  const showDigital = tab === "digital"
   const profileParam = searchParams.get("profile")
   const linkedProfileId = profileParam && /^[1-9][0-9]*$/.test(profileParam) ? profileParam : null
 
@@ -66,11 +70,24 @@ export default function AdminProfiles() {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["admin-profiles", search, page],
     queryFn: () => adminProfileApi.list({ search: search || undefined, page }),
+    enabled: showDigital,
   })
   const profiles = data?.data ?? []
   const viewingId = linkedProfileId ?? viewingSnapshot?.id
-  const detail = useQuery({ queryKey: ["admin-profile", viewingId], queryFn: () => adminProfileApi.detail(viewingId!), enabled: Boolean(viewingId) })
+  const detail = useQuery({ queryKey: ["admin-profile", viewingId], queryFn: () => adminProfileApi.detail(viewingId!), enabled: showDigital && Boolean(viewingId) })
   const viewing = detail.data ?? (viewingSnapshot?.id === viewingId ? viewingSnapshot : null)
+
+  function changeTab(value: string) {
+    const next = new URLSearchParams(searchParams)
+    if (value === "google-review") {
+      next.set("tab", value)
+      next.delete("profile")
+    } else {
+      next.delete("tab")
+      next.delete("reviewGroup")
+    }
+    setSearchParams(next)
+  }
 
   function closeProfile() {
     setViewing(null)
@@ -87,6 +104,7 @@ export default function AdminProfiles() {
   const { data: customerPage } = useQuery({
     queryKey: ["admin-customers-for-profile"],
     queryFn: () => adminCustomerApi.list({}),
+    enabled: showDigital,
   })
   const customers = customerPage?.data ?? []
 
@@ -150,18 +168,8 @@ export default function AdminProfiles() {
   const totalPages = Math.max(1, data?.numPages ?? 1)
   const pageItems = profiles
 
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
-          <p className="text-sm text-muted-foreground">{data?.count ?? 0} digital profiles</p>
-        </div>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus /> Add Profile
-        </Button>
-      </div>
-
+  const digitalProfiles = (
+    <>
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div className="relative">
@@ -459,6 +467,27 @@ export default function AdminProfiles() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
+  )
+
+  return (
+    <Tabs value={tab} onValueChange={changeTab} className="gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
+          {showDigital && <p className="text-sm text-muted-foreground">{data?.count ?? 0} digital profiles</p>}
+        </div>
+        {showDigital && <Button onClick={() => setAddOpen(true)}>
+          <Plus /> Add Profile
+        </Button>}
+      </div>
+
+      <TabsList>
+        <TabsTrigger value="digital">Digital Profiles</TabsTrigger>
+        <TabsTrigger value="google-review">Google Review</TabsTrigger>
+      </TabsList>
+      <TabsContent value="digital">{digitalProfiles}</TabsContent>
+      <TabsContent value="google-review"><AdminReviewGroups /></TabsContent>
+    </Tabs>
   )
 }

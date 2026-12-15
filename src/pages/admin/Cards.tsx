@@ -77,12 +77,21 @@ export default function AdminCards() {
   const [groupPage, setGroupPage] = useState(1)
   const [focusedGroup, setFocusedGroup] = useState(linkedReviewGroup)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(linkedReviewGroup ? [linkedReviewGroup] : []))
-  const [formOpen, setFormOpen] = useState(params.get("assign") === "1")
+  const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<NfcCard | null>(null)
   const [deleting, setDeleting] = useState<NfcCard | null>(null)
   const [assigning, setAssigning] = useState<NfcCard | null>(null)
   const [assignEmail, setAssignEmail] = useState("")
   const [assignRecipientId, setAssignRecipientId] = useState<number | undefined>()
+
+  function changeFormOpen(open: boolean) {
+    setFormOpen(open)
+    if (!open && params.get("assign") === "1") {
+      const next = new URLSearchParams(params)
+      for (const key of ["assign", "order", "profile", "recipient", "reviewGroup"]) next.delete(key)
+      setParams(next, { replace: true })
+    }
+  }
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -145,7 +154,7 @@ export default function AdminCards() {
     onSuccess: () => {
       invalidate()
       toast.success("Card added successfully.")
-      setFormOpen(false)
+      changeFormOpen(false)
     },
     onError: (err) => toast.error(errorMessage(err, "Could not add card.")),
   })
@@ -406,12 +415,13 @@ export default function AdminCards() {
 
       <CardFormDialog
         key={`${editing?.id ?? "new"}:${params.toString()}`}
-        open={formOpen}
-        onOpenChange={setFormOpen}
+        open={formOpen || params.get("assign") === "1"}
+        onOpenChange={changeFormOpen}
         card={editing}
         initialOrderId={params.get("order") ?? undefined}
         profileId={params.get("profile") ?? undefined}
         recipientId={params.get("recipient") ?? undefined}
+        reviewGroupId={params.get("reviewGroup") ?? undefined}
         onSubmit={(values) => {
           if (editing) editMutation.mutate({ id: editing.id, values })
           else addMutation.mutate(values)

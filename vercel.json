@@ -1,5 +1,10 @@
 {
   "rewrites": [
+    {
+      "source": "/nfc/:identifier([A-Za-z0-9_-]{1,32}\\.[A-Za-z0-9_-]{43})",
+      "missing": [{ "type": "query", "key": "identifier" }],
+      "destination": "/api/review-redirect?identifier=:identifier"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

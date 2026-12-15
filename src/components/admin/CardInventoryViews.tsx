@@ -1,9 +1,11 @@
 import { Fragment, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "react-router-dom"
 import { ChevronDown, ChevronRight, Users, UserRound, Package, Star } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { TablePagination } from "@/components/admin/TablePagination"
+import { reviewGroupLink } from "@/components/admin/AdminReviewGroups"
 import { adminNfcApi, INVENTORY_CONFIGURATION_LABELS, type InventoryFilters, type InventoryProfileGroup } from "@/lib/api"
 import type { NfcCard } from "@/types"
 
@@ -74,6 +76,7 @@ export function ProfileInventoryGroup({ group, filters, expanded, onToggle, rend
       {expanded ? <ChevronDown className="col-start-3 row-start-1 size-4 sm:col-start-4" /> : <ChevronRight className="col-start-3 row-start-1 size-4 sm:col-start-4" />}
     </button>
     {expanded && <div id={`inventory-${group.key}`} className="space-y-3 border-t p-3">
+      {group.key.startsWith("review:") && <Button asChild variant="outline" size="sm"><Link to={reviewGroupLink(group.key.slice("review:".length))}>View Review Group</Link></Button>}
       {cards.isPending ? <p role="status" className="p-3 text-sm text-muted-foreground">Loading cards…</p> : cards.isError ? <div role="alert" className="space-y-2 p-3"><p>Could not load this group's cards.</p><Button variant="outline" size="sm" onClick={() => cards.refetch()}>Retry</Button></div> : <>
         <InventoryCardTable cards={cards.data.data} renderRow={renderRow} fetching={cards.isFetching} />
         <TablePagination page={currentPage} totalPages={cards.data.numPages} onPageChange={setPage} totalItems={cards.data.count} pageSize={10} />
