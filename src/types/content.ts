@@ -458,7 +458,17 @@ export interface GeneralSettings extends WithId {
 }
 
 // What the public website is allowed to read — no id/timestamps.
-export type PublicGeneralSettings = Omit<GeneralSettings, "id" | "updated_at">
+export interface SupportContactSettings {
+  whatsapp_enabled: boolean
+  whatsapp_number: string
+  calling_enabled: boolean
+  calling_number: string
+  whatsapp_public_message: string
+  whatsapp_customer_message: string
+  whatsapp_purchaser_message: string
+}
+
+export type PublicGeneralSettings = Omit<GeneralSettings, "id" | "updated_at"> & SupportContactSettings
 
 // ---------------------------------------------------------------------
 // Payment / Shipping / Email / Security Settings — Admin Settings tabs.

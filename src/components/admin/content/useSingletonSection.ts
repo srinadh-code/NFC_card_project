@@ -31,6 +31,9 @@ export function useSingletonSection<T extends { id: number }>({
     mutationFn: (body: Partial<T>) => update(body),
     onSuccess: (updated) => {
       queryClient.setQueryData(queryKey, updated)
+      if (queryKey[0] === "settings" && queryKey[1] === "admin") {
+        void queryClient.invalidateQueries({ queryKey: ["settings", "public"], refetchType: "all" })
+      }
       toast.success(`${label} updated.`)
     },
     onError: (err) => {

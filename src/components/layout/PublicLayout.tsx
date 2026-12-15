@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { Outlet } from "react-router-dom"
 import Navbar from "@/components/layout/Navbar"
 import Footer from "@/components/layout/Footer"
+import FloatingContactActions from "@/components/layout/FloatingContactActions"
 import { AnnouncementBanner } from "@/components/marketing/AnnouncementBanner"
 import { usePublicSettings } from "@/hooks/usePublicSettings"
 import { PublicThemeContext } from "@/lib/theme-scope"
@@ -24,6 +25,7 @@ export default function PublicLayout() {
           <Outlet />
         </main>
         <Footer />
+        <FloatingContactActions context="public" />
       </div>
     </PublicThemeContext.Provider>
   )

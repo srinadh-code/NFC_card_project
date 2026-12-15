@@ -24,6 +24,7 @@ import { AnnouncementList } from "@/components/admin/announcements/AnnouncementL
 import { paymentSettingsApi, securitySettingsApi, settingsApi } from "@/lib/contentApi"
 import type { GeneralSettings, PaymentSettings, SecuritySettings } from "@/types/content"
 import { INDIAN_STATES } from "@/data/indian-states"
+import { normalizeSupportNumber } from "@/lib/support-contact"
 
 const SECTIONS = [
   { key: "general", label: "General", icon: SettingsIcon },
@@ -110,12 +111,17 @@ export default function AdminSettings() {
   // fields, saved by the same "Save Changes" PATCH as Basic Information.
   const [generalUiErrors, setGeneralUiErrors] = useState<{
     supportEmail?: string
+    sitePhone?: string
     supportPhone?: string
     websiteUrl?: string
   }>({})
 
   function handleSaveGeneral() {
     const errors: typeof generalUiErrors = {}
+    const sitePhone = general.values.site_phone?.trim() ?? ""
+    if (sitePhone && !normalizeSupportNumber(sitePhone)) {
+      errors.sitePhone = "Enter a 10-digit Indian mobile number or an international number with + country code."
+    }
     const supportEmail = general.values.support_email ?? ""
     const supportPhone = general.values.support_phone ?? ""
     const websiteUrl = general.values.website_url ?? ""
@@ -204,7 +210,9 @@ export default function AdminSettings() {
                           <Input
                             value={general.values.site_phone ?? ""}
                             onChange={(e) => general.setField("site_phone", e.target.value)}
+                            aria-invalid={!!generalUiErrors.sitePhone}
                           />
+                          {generalUiErrors.sitePhone && <p className="text-xs text-destructive">{generalUiErrors.sitePhone}</p>}
                         </FieldRow>
                         <FieldRow label="Currency">
                           <Select

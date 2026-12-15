@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Outlet } from "react-router-dom"
+import FloatingContactActions from "@/components/layout/FloatingContactActions"
 import { PurchaserSidebar } from "@/components/layout/PurchaserSidebar"
 import { CustomerTopbar } from "@/components/layout/CustomerTopbar"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -35,6 +36,7 @@ export default function PurchaserLayout() {
           <Outlet />
         </main>
       </div>
+      <FloatingContactActions context="purchaser" />
     </div>
   )
 }
