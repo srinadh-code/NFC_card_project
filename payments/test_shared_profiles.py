@@ -150,8 +150,9 @@ class SharedProfileTests(APITestCase):
             with self.assertRaises(CheckoutError):
                 checkout_product_slots(lines)
 
+    @override_settings(DUMMY_PAYMENTS_ENABLED=True)
     def test_shared_reservation_blocks_competing_checkout_until_cancelled(self):
-        checkout = self._checkout(self.payload())
+        checkout = self._checkout({**self.payload(), "provider": "dummy"})
         cache.clear()
         response = self.client.post(reverse("razorpay-checkout"), self._with_token(self.payload(buyer="other@example.com")), format="json")
         self.assertEqual(response.status_code, 400)

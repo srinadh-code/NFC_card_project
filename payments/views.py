@@ -14,6 +14,7 @@ from common.card_products import CARD_TYPES, DIGITAL_CARD_TYPE
 
 from . import razorpay, sms, verification
 from .models import CheckoutSession, CheckoutVerification
+from .reservations import checkout_token, owned_checkout
 from .services import (
     CheckoutError,
     cancel_checkout_session,
@@ -120,6 +121,8 @@ class RazorpayConfigView(APIView):
 
 
 class RecipientEmailAvailabilitySerializer(serializers.Serializer):
+    checkout_id = serializers.UUIDField(required=False)
+    checkout_token = serializers.CharField(required=False)
     profile_configuration = serializers.ChoiceField(choices=["INDIVIDUAL", "SHARED"], default="INDIVIDUAL")
     card_type = serializers.ChoiceField(choices=CARD_TYPES, required=False, default=DIGITAL_CARD_TYPE)
     email = serializers.EmailField(
@@ -156,18 +159,39 @@ class RecipientEmailAvailabilityView(APIView):
             if customer is not None
             else serializer.validated_data.get("buyer_email", "")
         )
+        checkout_id = serializer.validated_data.get("checkout_id")
+        if checkout_id:
+            try:
+                owned = owned_checkout(checkout_id, serializer.validated_data.get("checkout_token"))
+                if normalize_recipient_email(buyer_email) != normalize_recipient_email(owned.email):
+                    raise CheckoutError("This checkout belongs to another purchaser.", status=403)
+            except CheckoutError as exc:
+                return error(exc.message, status=exc.status)
         available = is_recipient_email_available(
             serializer.validated_data["email"], buyer_email,
+            checkout_session_id=checkout_id,
             card_type=serializer.validated_data["card_type"], profile_configuration=serializer.validated_data["profile_configuration"],
         )
+        from orders.models import RecipientEmailAllocation
+        from .services import _live_recipient_reservations, _allocation_has_recipient_order, _recipient_email_has_assigned_card
+        from common.card_products import allocation_card_type
+        from django.db.models import Q
+        email = serializer.validated_data["email"]
+        claims = RecipientEmailAllocation.objects.filter(normalized_email=email).filter(
+            Q(card_type=allocation_card_type(serializer.validated_data["card_type"])) | Q(card_type=""))
+        reserved = not available and not _recipient_email_has_assigned_card(email, card_type=serializer.validated_data["card_type"]) and not any(
+            _allocation_has_recipient_order(claim) for claim in claims) and any(
+            _live_recipient_reservations(claim).exists() for claim in claims)
         return success({
             "available": available,
-            "message": RECIPIENT_EMAIL_AVAILABLE_MESSAGE if available else RECIPIENT_EMAIL_ALLOCATED_MESSAGE,
+            "reason": "available" if available else "reserved" if reserved else "allocated",
+            "message": RECIPIENT_EMAIL_AVAILABLE_MESSAGE if available else "This email is temporarily reserved by another checkout. Please try again later." if reserved else RECIPIENT_EMAIL_ALLOCATED_MESSAGE,
         })
 
 
 class CheckoutCancelSerializer(serializers.Serializer):
     checkout_id = serializers.UUIDField()
+    checkout_token = serializers.CharField(required=False)
 
 
 class CheckoutCancelView(APIView):
@@ -182,10 +206,11 @@ class CheckoutCancelView(APIView):
         if not serializer.is_valid():
             return error("This checkout wasn't found. Please start again.", status=404)
         try:
-            cancel_checkout_session(serializer.validated_data["checkout_id"])
+            owned_checkout(serializer.validated_data["checkout_id"], serializer.validated_data.get("checkout_token"))
+            result = cancel_checkout_session(serializer.validated_data["checkout_id"])
         except CheckoutError as exc:
             return error(exc.message, errors=exc.errors, status=exc.status)
-        return success(message="Checkout closed.")
+        return success(result, message="Checkout closed." if result["released"] else "Payment is complete or awaiting reconciliation.")
 
 
 class RazorpayCheckoutView(APIView):
@@ -216,6 +241,7 @@ class RazorpayCheckoutView(APIView):
                     address_id=request.data.get("address_id"),
                     recipients=request.data.get("recipients"),
                     provider=provider,
+                    defer_reservation=request.data.get("preview") is True,
                 )
             else:
                 contact = GuestContactSerializer(data=request.data.get("contact") or {})
@@ -235,6 +261,7 @@ class RazorpayCheckoutView(APIView):
                     phone_token=request.data.get("phone_verification_token"),
                     session_ref=request.data.get("session_ref", ""),
                     provider=provider,
+                    defer_reservation=request.data.get("preview") is True,
                 )
         except CheckoutError as exc:
             return error(exc.message, errors=exc.errors, status=exc.status)
@@ -242,6 +269,7 @@ class RazorpayCheckoutView(APIView):
         return success(
             {
                 "checkout_id": str(session.public_id),
+                "checkout_token": checkout_token(session),
                 "razorpay_order_id": session.razorpay_order_id,
                 "key_id": razorpay.public_key_id(),
                 "amount": session.amount_paise,

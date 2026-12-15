@@ -250,6 +250,7 @@ PUBLIC_NFC_BASE_URL = os.environ.get("PUBLIC_NFC_BASE_URL", "").strip()
 # (a test server) must opt in with DUMMY_PAYMENTS_ENABLED=true. Production
 # (DJANGO_ENV=production, automatic on Render) is off unless explicitly set.
 DUMMY_PAYMENTS_ENABLED = env_bool("DUMMY_PAYMENTS_ENABLED", DJANGO_ENV == "development")
+CHECKOUT_RESERVATION_SECONDS = max(60, int(os.environ.get("CHECKOUT_RESERVATION_SECONDS", "1800")))
 
 # Customer accounts are created only from paid orders (accounts/onboarding.py);
 # public sign-up and first-time Google sign-up are closed unless this is set.

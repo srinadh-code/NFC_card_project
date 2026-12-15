@@ -71,10 +71,11 @@ class StaleRecipientAllocationTests(APITestCase):
             normalized_email="unrelated@example.com", owner_email="original@example.com",
         )
         checkout = self._checkout({
-            **fixtures._guest_payload(), "recipients": [fixtures.recipient(email=email)],
+            **fixtures._guest_payload(), "provider": "dummy", "recipients": [fixtures.recipient(email=email)],
         })
         cancelled = self.client.post(reverse("checkout-cancel"), {
             "checkout_id": checkout["checkout_id"],
+            "checkout_token": checkout["checkout_token"],
         }, format="json")
         self.assertEqual(cancelled.status_code, 200)
         self.assertTrue(RecipientEmailAllocation.objects.filter(pk=unrelated.pk).exists())

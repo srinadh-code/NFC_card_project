@@ -192,6 +192,8 @@ def checkout_product_slots(lines):
 
 def is_recipient_email_available(email, buyer_email="", *, checkout_session_id=None, card_type=DIGITAL_CARD_TYPE, profile_configuration="INDIVIDUAL", repeat_source_id=None):
     normalized_email = normalize_recipient_email(email)
+    from .reservations import expire_test_reservations
+    expire_test_reservations(normalized_email)
     buyer_email = normalize_recipient_email(buyer_email)
     purpose = allocation_card_type(card_type)
     if not purpose:
@@ -364,15 +366,9 @@ def reserve_recipient_emails(checkout_session_id, recipients, buyer_email):
 
 def release_checkout_reservations(session):
     with transaction.atomic():
-        allocation_ids = list(RecipientEmailReservation.objects.filter(
-            checkout_session_id=session.public_id,
-        ).values_list("allocation_id", flat=True))
+        if session.status == CheckoutSession.Status.FULFILLED or session.order_id:
+            return
         RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).delete()
-        RecipientEmailAllocation.objects.filter(
-            pk__in=allocation_ids,
-            recipients__isnull=True,
-            reservations__isnull=True,
-        ).delete()
 
 
 def fail_checkout_session(session):
@@ -520,6 +516,7 @@ def create_checkout_session(
     phone_token=None,
     session_ref="",
     provider=CheckoutSession.Provider.RAZORPAY,
+    defer_reservation=False,
 ):
     """Prices the checkout server-side, stores it as a CheckoutSession and
     opens the matching Razorpay order. Returns the session.
@@ -645,7 +642,10 @@ def create_checkout_session(
         try:
             with transaction.atomic():
                 session = CheckoutSession.objects.create(**session_values)
-                reserve_recipient_emails(session.public_id, validated_recipients, contact_values["email"])
+                # A local test-payment summary is not a payment attempt. Real
+                # gateway sessions still claim before creating their gateway order.
+                if not (provider == CheckoutSession.Provider.DUMMY and defer_reservation):
+                    reserve_recipient_emails(session.public_id, validated_recipients, contact_values["email"])
             break
         except OperationalError as exc:
             if not _is_sqlite_lock_error(exc) or attempt == 4:
@@ -847,6 +847,8 @@ def confirm_dummy_payment(checkout_id, *, amount_paise=None):
         checkout_uuid = uuid.UUID(str(checkout_id))
     except ValueError:
         raise CheckoutError("This checkout wasn't found. Please start again.", status=404)
+    from .reservations import expire_test_reservations
+    expire_test_reservations()
     with transaction.atomic():
         from orders.models import lock_sqlite_order_writes
         lock_sqlite_order_writes()
@@ -861,21 +863,21 @@ def confirm_dummy_payment(checkout_id, *, amount_paise=None):
             raise CheckoutError("This checkout can no longer be paid. Please start again.", status=409)
         if amount_paise is not None and int(amount_paise) != session.amount_paise:
             raise CheckoutError("The order amount changed. Please review your order and try again.", errors={"code": "amount_mismatch"}, status=409)
+        if session.status == CheckoutSession.Status.CREATED and not RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).exists():
+            # Acquire under the same transaction/locks as fulfillment. Concurrent
+            # summaries are harmless; only one independent allocation can commit.
+            reserve_recipient_emails(session.public_id, session.recipients, session.email)
         account_created = _fulfill(session, via="dummy", payment_ref=f"TEST-{session.public_id.hex[:20].upper()}")
     return session, account_created
 
 
 def mark_failed(razorpay_order_id):
-    with transaction.atomic():
-        session = CheckoutSession.objects.select_for_update().filter(
-            razorpay_order_id=razorpay_order_id,
-            status=CheckoutSession.Status.CREATED,
-        ).first()
-        if session is None:
-            return
-        session.status = CheckoutSession.Status.FAILED
-        session.save(update_fields=["status", "updated_at"])
-        release_checkout_reservations(session)
+    session = CheckoutSession.objects.filter(razorpay_order_id=razorpay_order_id, status=CheckoutSession.Status.CREATED).first()
+    if session is not None:
+        try:
+            cancel_checkout_session(session.public_id)
+        except CheckoutError:
+            logger.warning("payments.failure.reconciliation_pending session=%s", session.public_id)
 
 
 def cancel_checkout_session(checkout_id):
@@ -886,8 +888,26 @@ def cancel_checkout_session(checkout_id):
 
     with transaction.atomic():
         session = CheckoutSession.objects.select_for_update().filter(public_id=checkout_uuid).first()
-        if session is None or session.status != CheckoutSession.Status.CREATED:
-            return
+        if session is None:
+            raise CheckoutError("This checkout wasn't found. Please start again.", status=404)
+        if session.status != CheckoutSession.Status.CREATED:
+            return {"released": session.status == CheckoutSession.Status.FAILED, "status": session.status}
+        if session.provider == CheckoutSession.Provider.RAZORPAY and session.razorpay_order_id:
+            # Dismissal is not evidence of payment failure. Reconcile first;
+            # an order which remains payable must retain its reservation.
+            try:
+                payment_state = razorpay.checkout_state(session.razorpay_order_id)
+            except razorpay.RazorpayError:
+                raise CheckoutError("Payment status is uncertain. Your reservation is retained until reconciliation.", status=503)
+            if payment_state.get("captured"):
+                payment = payment_state["captured"]
+                if int(payment.get("amount", -1)) != session.amount_paise or payment.get("currency") != session.currency:
+                    raise CheckoutError("Payment reconciliation requires review.", status=409)
+                _fulfill(session, via="reconciliation", payment_ref=payment["id"])
+                return {"released": False, "status": session.status}
+            if not payment_state.get("terminal"):
+                return {"released": False, "status": "PENDING"}
         session.status = CheckoutSession.Status.FAILED
         session.save(update_fields=["status", "updated_at"])
         release_checkout_reservations(session)
+        return {"released": True, "status": session.status}

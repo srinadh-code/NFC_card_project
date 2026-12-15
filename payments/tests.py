@@ -212,8 +212,9 @@ class RazorpayOnboardingTests(APITestCase):
 
     def test_scenario_f_failed_payment_creates_no_account(self):
         checkout = self._checkout()
-        self._webhook("payment.failed", checkout["razorpay_order_id"], checkout["amount"])
-        self.assertEqual(CheckoutSession.objects.get().status, CheckoutSession.Status.FAILED)
+        with mock.patch("payments.razorpay.checkout_state", return_value={"captured": None, "terminal": False}):
+            self._webhook("payment.failed", checkout["razorpay_order_id"], checkout["amount"])
+        self.assertEqual(CheckoutSession.objects.get().status, CheckoutSession.Status.CREATED)
         self.assertFalse(User.objects.filter(email="new.buyer@example.com").exists())
 
     def test_client_cannot_set_prices(self):

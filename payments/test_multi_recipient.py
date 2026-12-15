@@ -289,6 +289,7 @@ class MultiRecipientPaymentTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.data["data"], {
             "available": True,
+            "reason": "available",
             "message": "Email available for NFC card allocation.",
         })
 
@@ -305,7 +306,8 @@ class MultiRecipientPaymentTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.data["data"], {
             "available": False,
-            "message": "This email is already assigned to another NFC card. Please enter a different email.",
+            "reason": "reserved",
+            "message": "This email is temporarily reserved by another checkout. Please try again later.",
         })
         self.assertNotIn("user", response.data["data"])
         self.assertNotIn("account", response.data["data"])
@@ -396,26 +398,29 @@ class MultiRecipientPaymentTests(APITestCase):
         payload["recipients"] = [recipient(), recipient(2)]
         checkout = self._checkout(payload)
         self.assertEqual(Order.objects.count(), 0)  # closing/cancelling the payment dialog
-        self._webhook("payment.failed", checkout["razorpay_order_id"], checkout["amount"])
-        self.assertEqual(CheckoutSession.objects.get().status, "FAILED")
-        self.assertFalse(RecipientEmailAllocation.objects.exists())
+        with mock.patch("payments.razorpay.checkout_state", return_value={"captured": None, "terminal": False}):
+            self._webhook("payment.failed", checkout["razorpay_order_id"], checkout["amount"])
+        self.assertEqual(CheckoutSession.objects.get().status, "CREATED")
+        self.assertTrue(RecipientEmailReservation.objects.exists())
         self.assertEqual((OrderRecipient.objects.count(), Profile.objects.count()), (0, 0))
         self.assertEqual(self.as_admin_get("admin-purchasers"), [])
 
     def test_explicit_checkout_cancel_releases_unpaid_email_reservations(self):
         checkout = self._checkout({
             **_guest_payload(email="cancel.buyer@example.com"),
+            "provider": "dummy",
             "recipients": [recipient(email="cancel.recipient@example.com")],
         })
         self.assertEqual(RecipientEmailAllocation.objects.count(), 1)
         response = self.client.post(
             reverse("checkout-cancel"),
-            {"checkout_id": checkout["checkout_id"]},
+            {"checkout_id": checkout["checkout_id"], "checkout_token": checkout["checkout_token"]},
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(CheckoutSession.objects.get().status, CheckoutSession.Status.FAILED)
-        self.assertFalse(RecipientEmailAllocation.objects.exists())
+        self.assertFalse(RecipientEmailReservation.objects.exists())
+        self.assertTrue(RecipientEmailAllocation.objects.exists())
 
     def test_recipient_validation_checks_count_required_contacts_and_international_phone(self):
         for quantity in range(1, 11):

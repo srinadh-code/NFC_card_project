@@ -76,6 +76,28 @@ def create_order(amount_paise, *, receipt, notes=None, currency="INR"):
     return data
 
 
+def checkout_state(order_id):
+    """Read authoritative gateway state. Payable or uncertain orders stay held."""
+    key_id, secret = credentials()
+    if not (key_id and secret):
+        raise RazorpayError("Payment status is unavailable")
+    try:
+        base = settings.RAZORPAY_API_BASE.rstrip("/")
+        order_response = requests.get(f"{base}/orders/{order_id}", auth=(key_id, secret), timeout=REQUEST_TIMEOUT_SECONDS)
+        order_response.raise_for_status()
+        payments_response = requests.get(f"{base}/orders/{order_id}/payments", auth=(key_id, secret), timeout=REQUEST_TIMEOUT_SECONDS)
+        payments_response.raise_for_status()
+        order, payments = order_response.json(), payments_response.json()
+        if order.get("id") != order_id or not isinstance(payments.get("items"), list):
+            raise ValueError
+        captured = next((p for p in payments["items"] if p.get("status") == "captured" and p.get("order_id") == order_id), None)
+        # Standard Razorpay orders remain created/attempted and can be retried.
+        # Neither an empty list nor failed attempts prove an order cannot settle.
+        return {"captured": captured, "terminal": False}
+    except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:
+        raise RazorpayError("Couldn't reconcile payment status") from exc
+
+
 def _matches(expected_hex, signature):
     provided = str(signature or "")
     # compare_digest rejects non-ASCII text with TypeError; a malformed
