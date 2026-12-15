@@ -1,3 +1,4 @@
+import { applyCustomerSession } from "@/store/auth-store"
 import { purchaseConfigurationLabel } from "@/lib/api"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, Navigate, useNavigate } from "react-router-dom"
@@ -438,7 +439,7 @@ export function GuestCheckout() {
       const checkout = await paymentsApi.createGuestCheckout(payload)
       checkoutId = checkout.checkout_id
       const paid = await payWithRazorpay(checkout, settings.site_name)
-      finishOrder(await paymentsApi.verifyPayment(paid))
+      finishOrder(await paymentsApi.verifyPayment({ ...paid, email_verification_token: verifiedEmail!.token, session_ref: sessionRef }))
     } catch (err) {
       if (err instanceof PaymentCancelled || err instanceof PaymentFailed) {
         try {
@@ -484,6 +485,7 @@ export function GuestCheckout() {
 
   function finishOrder(result: VerifiedPayment) {
     clearCart()
+    if (result.purchaser_auth) applyCustomerSession(result.purchaser_auth)
     // The verified contact is NOT cleared here: React Router runs this
     // navigation as a transition, and clearing it first re-rendered this
     // still-mounted page into its "no verified contact" redirect, which sent
@@ -512,7 +514,7 @@ export function GuestCheckout() {
     setDummyError(null)
     try {
       // Idempotent on the backend: a repeated click returns the same order.
-      finishOrder(await paymentsApi.confirmDummyPayment(dummy.checkout.checkout_id, dummy.checkout.amount))
+      finishOrder(await paymentsApi.confirmDummyPayment(dummy.checkout.checkout_id, dummy.checkout.amount, { email_verification_token: verifiedEmail!.token, session_ref: sessionRef }))
     } catch (err) {
       if (err instanceof ApiError && err.errors.recipients) {
         setDummy(null)

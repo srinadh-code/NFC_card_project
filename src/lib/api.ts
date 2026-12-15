@@ -8,7 +8,9 @@ import type {
   CustomLink,
   NfcCard,
   Order,
+  OrderConfigurationTarget,
   OrderStatus,
+  PurchaseConfiguration,
   PaymentMethod,
   PaymentStatus,
   Profile,
@@ -447,7 +449,7 @@ export const authApi = {
       auth: false,
     }),
   completeActivation: (data: { token: string; new_password: string; confirm_password: string; purpose?: AccountSetupPurpose }) =>
-    request<{ email: string; username: string; purpose: AccountSetupPurpose }>("/auth/activation/complete/", { method: "POST", body: data, auth: false }),
+    request<{ email: string; username: string; purpose: AccountSetupPurpose; auth?: AuthPayload }>("/auth/activation/complete/", { method: "POST", body: data, auth: false }),
 
   requestPurchaserSetup: (email: string) =>
     request<null>("/auth/purchaser-setup/request/", { method: "POST", body: { email: email.trim().toLowerCase() }, auth: false }),
@@ -1995,6 +1997,8 @@ export const adminDashboardApi = {
 interface ApiAdminOrderItem {
   repeat_source_id?: number | null
   previous_order?: string | null
+  existing_profile_id?: number | null
+  purchase_configuration?: Order["items"][number]["purchaseConfiguration"]
   profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
   name: string
@@ -2038,6 +2042,8 @@ export interface ApiAdminOrder {
   customer_name: string
   customer_email: string
   customer_phone: string
+  purchase_configuration?: PurchaseConfiguration
+  configuration_targets?: OrderConfigurationTarget[]
   items: ApiAdminOrderItem[]
   recipients?: ApiOrderRecipient[]
   amount: string
@@ -2102,9 +2108,13 @@ export function toFrontendOrder(o: ApiAdminOrder): Order {
     customerName: o.customer_name,
     customerEmail: o.customer_email,
     customerPhone: o.customer_phone,
+    purchaseConfiguration: o.purchase_configuration,
+    configurationTargets: o.configuration_targets,
     items: o.items.map((it) => ({
       productId: it.product_id,
       repeatSourceId: it.repeat_source_id, previousOrder: it.previous_order,
+      existingProfileId: it.existing_profile_id,
+      purchaseConfiguration: it.purchase_configuration,
       profileConfiguration: it.profile_configuration ?? "INDIVIDUAL",
       name: it.name,
       cardType: CARD_TYPE_MAP[it.card_type] ?? "Custom",
@@ -2190,11 +2200,12 @@ export interface AdminOrderPage {
 }
 
 export const adminOrderApi = {
-  list: async (params: { page?: number; search?: string; status?: OrderStatus | "All" }): Promise<AdminOrderPage> => {
+  list: async (params: { page?: number; search?: string; status?: OrderStatus | "All"; configuration?: PurchaseConfiguration | "All" }): Promise<AdminOrderPage> => {
     const qs = new URLSearchParams()
     if (params.page) qs.set("page", String(params.page))
     if (params.search) qs.set("search", params.search)
     if (params.status && params.status !== "All") qs.set("status", ORDER_STATUS_REVERSE_MAP[params.status])
+    if (params.configuration && params.configuration !== "All") qs.set("configuration", params.configuration)
     const envelope = await rawRequest<ApiAdminOrder[]>(`/admin/orders/?${qs.toString()}`)
     return {
       data: (envelope.data ?? []).map(toFrontendOrder),
@@ -3319,7 +3330,13 @@ export interface RazorpayCheckout {
   lines: { name: string; qty: number; unit_price: string; pricing_tier: string }[]
 }
 
+export interface CheckoutSessionProof {
+  email_verification_token: string
+  session_ref: string
+}
+
 export interface VerifiedPayment {
+  purchaser_auth?: AuthPayload | null
   order_id: number
   order_number: string
   tracking_token: string
@@ -3364,13 +3381,13 @@ export const paymentsApi = {
 
   // Completes a temporary test payment started with provider "dummy".
   // Idempotent — confirming again returns the same order.
-  confirmDummyPayment: (checkoutId: string, amount: number) =>
-    request<VerifiedPayment>("/payments/dummy/confirm/", { method: "POST", body: { checkout_id: checkoutId, amount } }),
+  confirmDummyPayment: (checkoutId: string, amount: number, proof?: CheckoutSessionProof) =>
+    request<VerifiedPayment>("/payments/dummy/confirm/", { method: "POST", body: { checkout_id: checkoutId, amount, ...proof }, auth: !proof }),
 
   cancelCheckout: (checkoutId: string) =>
     request<null>("/payments/checkout/cancel/", { method: "POST", body: { checkout_id: checkoutId }, auth: false }),
 
-  verifyPayment: (data: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+  verifyPayment: (data: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string } & Partial<CheckoutSessionProof>) =>
     request<VerifiedPayment>("/payments/razorpay/verify/", { method: "POST", body: data, auth: false }),
 }
 

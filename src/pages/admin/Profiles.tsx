@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Search, Plus, Eye, Pencil, Ban, CheckCircle2, ExternalLink } from "lucide-react"
@@ -44,6 +44,9 @@ function assignmentLink(profile: AdminManagedProfile, entry?: NonNullable<AdminM
 
 export default function AdminProfiles() {
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const profileParam = searchParams.get("profile")
+  const linkedProfileId = profileParam && /^[1-9][0-9]*$/.test(profileParam) ? profileParam : null
 
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
@@ -65,8 +68,18 @@ export default function AdminProfiles() {
     queryFn: () => adminProfileApi.list({ search: search || undefined, page }),
   })
   const profiles = data?.data ?? []
-  const detail = useQuery({ queryKey: ["admin-profile", viewingSnapshot?.id], queryFn: () => adminProfileApi.detail(viewingSnapshot!.id), enabled: Boolean(viewingSnapshot) })
-  const viewing = detail.data ?? viewingSnapshot
+  const viewingId = linkedProfileId ?? viewingSnapshot?.id
+  const detail = useQuery({ queryKey: ["admin-profile", viewingId], queryFn: () => adminProfileApi.detail(viewingId!), enabled: Boolean(viewingId) })
+  const viewing = detail.data ?? (viewingSnapshot?.id === viewingId ? viewingSnapshot : null)
+
+  function closeProfile() {
+    setViewing(null)
+    if (linkedProfileId) {
+      const next = new URLSearchParams(searchParams)
+      next.delete("profile")
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   // Every customer already has a profile from registration — this dialog
   // only matters for the rare legacy account that predates that, so a
@@ -322,8 +335,15 @@ export default function AdminProfiles() {
       </Dialog>
 
       {/* View Profile */}
-      <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
+      <Dialog open={!!viewingId} onOpenChange={(open) => !open && closeProfile()}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+          {!viewing && viewingId && <>
+            <DialogHeader>
+              <DialogTitle>Digital Profile</DialogTitle>
+              <DialogDescription>{detail.isError ? "This profile is unavailable or could not be loaded." : "Loading profile details…"}</DialogDescription>
+            </DialogHeader>
+            {detail.isError && <Button variant="outline" size="sm" onClick={() => detail.refetch()}>Retry</Button>}
+          </>}
           {viewing && (
             <>
               <DialogHeader>

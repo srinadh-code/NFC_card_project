@@ -27,6 +27,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { StatusBadge } from "@/components/admin/StatusBadge"
+import { PurchaseConfigurationBreakdown, purchaseConfigurationQuantities, purchaseConfigurations } from "@/components/admin/PurchaseConfigurationBadge"
+import { OrderConfigurationAction } from "@/components/admin/OrderConfigurationAction"
 import { AccountStatusBadge, EmailDeliveryBadge } from "@/components/admin/AccountStatusBadge"
 import { TablePagination } from "@/components/admin/TablePagination"
 import { downloadCsv } from "@/components/admin/export-csv"
@@ -46,7 +48,7 @@ import {
   officeFullLine,
 } from "@/lib/order-tracking"
 import { DEMO_COURIER_NAME, SHIPPING_DEMO_DISCLAIMER, getDemoDistanceKm } from "@/lib/shipping-demo"
-import type { Order, OrderStatus } from "@/types"
+import type { Order, OrderStatus, PurchaseConfiguration } from "@/types"
 import { cn } from "@/lib/utils"
 
 const PAGE_SIZE = 10
@@ -91,12 +93,14 @@ export default function AdminOrders() {
   const linkedOrderId = linkedOrder && /^[1-9][0-9]*$/.test(linkedOrder) ? linkedOrder : null
   const [search, setSearch] = useState(linkedOrderId ?? "")
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "All">("All")
+  const [configurationFilter, setConfigurationFilter] = useState<PurchaseConfiguration | "All">("All")
   const [page, setPage] = useState(1)
   // Store just the id and always look the order up live from `orders` below
   // — a frozen local copy of the order would go stale the moment a mutation
   // (status change, card assignment) updates the store, since React Query
   // only patches its own cache, not any snapshot we'd copied out of it.
   const [viewingId, setViewingId] = useState<string | null>(linkedOrderId)
+  const [viewingReviewId, setViewingReviewId] = useState<number>()
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null)
   const [cardChoice, setCardChoice] = useState<string>("")
   const [recipientChoice, setRecipientChoice] = useState("")
@@ -107,11 +111,12 @@ export default function AdminOrders() {
     setSearch(linkedOrderId)
     setPage(1)
     setViewingId(linkedOrderId)
+    setViewingReviewId(undefined)
   }, [linkedOrderId])
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["admin-orders", page, search, statusFilter],
-    queryFn: () => adminOrderApi.list({ page, search: search || undefined, status: statusFilter }),
+    queryKey: ["admin-orders", page, search, statusFilter, configurationFilter],
+    queryFn: () => adminOrderApi.list({ page, search: search || undefined, status: statusFilter, configuration: configurationFilter }),
     placeholderData: keepPreviousData,
   })
   const orders = data?.data ?? []
@@ -135,11 +140,19 @@ export default function AdminOrders() {
     retry: false,
   })
   const viewing = orders.find((o) => o.id === viewingId) ?? (orderDetail.data?.id === viewingId ? orderDetail.data : null)
+  const target = viewing?.configurationTargets?.find((entry) => entry.id === viewingReviewId && entry.kind === "review")
+  const viewingReview = target?.kind === "review" ? target : null
+  const visibleRecipients = (viewing?.recipients ?? []).filter((recipient) => !viewingReview || viewingReview.recipient_ids.includes(Number(recipient.id)))
   const assigningOrder = orders.find((o) => o.id === assigningOrderId) ?? (orderDetail.data?.id === assigningOrderId ? orderDetail.data : null)
   const unassignedRecipients = assigningOrder?.recipients?.filter((recipient) => !recipient.assignedCardId) ?? []
   const assigningRecipient = unassignedRecipients.find((recipient) => String(recipient.id) === recipientChoice)
   const requiredCardType = assigningRecipient?.cardType ?? (!assigningOrder?.recipients?.length && assigningOrder?.items.length === 1 ? assigningOrder.items[0].cardType : undefined)
   const matchingCards = availableCards.filter((card) => card.cardType === requiredCardType)
+
+  function viewOrder(id: string | null, reviewId?: number) {
+    setViewingId(id)
+    setViewingReviewId(reviewId)
+  }
 
   function openAssignment(order: Order, recipientId?: string | number) {
     setAssigningOrderId(order.id)
@@ -225,6 +238,7 @@ export default function AdminOrders() {
           page: currentPage,
           search: search || undefined,
           status: statusFilter,
+          configuration: configurationFilter,
         })
         rows.push(...result.data)
         numPages = result.numPages
@@ -299,6 +313,23 @@ export default function AdminOrders() {
                 ))}
               </SelectContent>
             </Select>
+            <Select
+              value={configurationFilter}
+              onValueChange={(value) => {
+                setConfigurationFilter(value as PurchaseConfiguration | "All")
+                setPage(1)
+              }}
+            >
+              <SelectTrigger aria-label="Filter by purchase configuration" className="w-full sm:w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="All">All Configurations</SelectItem>
+                {Object.entries(purchaseConfigurations).map(([value, { label }]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {isLoading ? (
@@ -326,6 +357,7 @@ export default function AdminOrders() {
                     <TableHead>Phone</TableHead>
                     <TableHead>Email</TableHead>
                     <TableHead>Product</TableHead>
+                    <TableHead>Configuration</TableHead>
                     <TableHead>Cards</TableHead>
                     <TableHead>Total</TableHead>
                     <TableHead>Payment</TableHead>
@@ -347,7 +379,11 @@ export default function AdminOrders() {
                       <TableCell className="text-muted-foreground">{o.customerPhone || "—"}</TableCell>
                       <TableCell className="text-muted-foreground">{o.customerEmail}</TableCell>
                       <TableCell>{productSummary(o)}</TableCell>
-                      <TableCell><button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setViewingId(o.id)} aria-label={`View recipients for ${o.items.reduce((sum, item) => sum + item.qty, 0)} cards in order ${o.orderNumber ?? o.id}`}>{o.items.reduce((sum, item) => sum + item.qty, 0)}</button></TableCell>
+                      <TableCell>
+                        <OrderConfigurationAction order={o} onView={viewOrder} />
+                        {o.purchaseConfiguration === "EXISTING_PROFILE" && <p className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">Additional Cards</p>}
+                      </TableCell>
+                      <TableCell><button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => viewOrder(o.id)} aria-label={`View recipients for ${o.items.reduce((sum, item) => sum + item.qty, 0)} cards in order ${o.orderNumber ?? o.id}`}>{o.items.reduce((sum, item) => sum + item.qty, 0)}</button></TableCell>
                       <TableCell>{formatCurrency(o.total)}</TableCell>
                       <TableCell>
                         <p className="whitespace-nowrap text-xs text-muted-foreground">{o.paymentMethod}</p>
@@ -367,7 +403,7 @@ export default function AdminOrders() {
                       <TableCell className="text-muted-foreground">{formatDate(o.date)}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => setViewingId(o.id)}>
+                          <Button variant="ghost" size="sm" onClick={() => viewOrder(o.id)}>
                             <Eye /> View
                           </Button>
                           <Button
@@ -395,7 +431,7 @@ export default function AdminOrders() {
                   })}
                   {orders.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={13} className="py-14 text-center">
+                      <TableCell colSpan={14} className="py-14 text-center">
                         <div className="flex flex-col items-center gap-2">
                           <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
                             <Truck className="size-5" />
@@ -423,7 +459,7 @@ export default function AdminOrders() {
         </CardContent>
       </Card>
 
-      <Sheet open={!!viewingId} onOpenChange={(open) => !open && setViewingId(null)}>
+      <Sheet open={!!viewingId} onOpenChange={(open) => !open && viewOrder(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
           {!viewing && orderDetail.isLoading && <div className="space-y-4 px-4 py-8"><SheetHeader><SheetTitle>Order Details</SheetTitle><SheetDescription>Loading order and recipient details.</SheetDescription></SheetHeader><Skeleton className="h-64 w-full" /></div>}
           {!viewing && orderDetail.isError && <div className="space-y-3 px-4 py-12"><SheetHeader><SheetTitle>Unable to load order</SheetTitle><SheetDescription>Retry to retrieve this order.</SheetDescription></SheetHeader><p role="alert" className="text-sm text-muted-foreground">{errorMessage(orderDetail.error, "This order could not be loaded.")}</p><Button variant="outline" onClick={() => orderDetail.refetch()}>Retry</Button></div>}
@@ -440,6 +476,18 @@ export default function AdminOrders() {
               </SheetHeader>
 
               <div className="flex flex-col gap-5 px-4 pb-4">
+                {viewing.purchaseConfiguration === "MIXED" && (
+                  <section aria-label="Configuration breakdown" className="space-y-2 rounded-lg border p-3 text-sm">
+                    <h3 className="font-medium">Configuration breakdown</h3>
+                    <PurchaseConfigurationBreakdown quantities={purchaseConfigurationQuantities(viewing.items)} />
+                  </section>
+                )}
+                {viewingReview && (
+                  <section className="space-y-1 rounded-lg border p-3 text-sm">
+                    <h3 className="font-medium">{viewing.purchaseConfiguration === "SHARED_REVIEW" ? "Shared Review Group" : "Google Review Card"} · {viewingReview.label}</h3>
+                    <a href="#selected-review-recipients" className="text-primary hover:underline">View selected card details</a>
+                  </section>
+                )}
                 <div className="grid grid-cols-1 gap-2 rounded-lg border p-3 text-sm sm:grid-cols-2">
                   <div>
                     <p className="text-xs text-muted-foreground">Phone</p>
@@ -600,11 +648,14 @@ export default function AdminOrders() {
                   </div>
                 )}
 
-                {viewing.recipients && viewing.recipients.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-sm font-medium">Recipients ({viewing.recipients.length})</p>
+                {visibleRecipients.length > 0 && (
+                  <div id={viewingReview ? "selected-review-recipients" : undefined}>
+                    <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+                      <p className="font-medium">{viewingReview ? "Selected Review cards" : "Recipients"} ({visibleRecipients.length})</p>
+                      {viewingReview && <button type="button" className="text-primary hover:underline" onClick={() => setViewingReviewId(undefined)}>Show all recipients</button>}
+                    </div>
                     <div className="space-y-3 rounded-lg border p-3 text-sm">
-                      {viewing.recipients.map((recipient, index) => {
+                      {visibleRecipients.map((recipient, index) => {
                         const recipientStatus = recipient.accountStatus ?? "PENDING_PROCESSING"
                         const canResend =
                           recipient.onboardingId != null &&
