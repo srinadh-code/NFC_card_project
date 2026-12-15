@@ -168,23 +168,8 @@ export default function AdminProfiles() {
   const totalPages = Math.max(1, data?.numPages ?? 1)
   const pageItems = profiles
 
-<<<<<<< HEAD
   const digitalProfiles = (
     <>
-=======
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
-          <p className="text-sm text-muted-foreground">{data?.count ?? 0} digital profiles</p>
-        </div>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus /> Add Profile
-        </Button>
-      </div>
-
->>>>>>> 07416a1e0e95cf424da918ae2ec26fa19fc1ed06
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div className="relative">
@@ -486,7 +471,7 @@ export default function AdminProfiles() {
   )
 
   return (
-    <Tabs value={tab} onValueChange={changeTab} className="gap-6">
+    <Tabs value={tab} onValueChange={changeTab} className="gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Profiles</h1>
