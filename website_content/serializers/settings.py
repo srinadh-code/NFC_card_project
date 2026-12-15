@@ -59,6 +59,14 @@ class GeneralSettingsSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("PIN code must contain exactly 6 digits.")
         return value
 
+    def validate_site_phone(self, value):
+        from django.core.exceptions import ValidationError
+        from website_content.support_contact import normalize_contact_number
+        try:
+            return normalize_contact_number(value)
+        except ValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+
     def validate_support_phone(self, value):
         value = value.strip()
         if value and not _SUPPORT_PHONE_RE.match(value):
@@ -129,6 +137,20 @@ class PublicGeneralSettingsSerializer(serializers.ModelSerializer):
     scoped to exactly what the spec calls for.
     """
 
+    def to_representation(self, instance):
+        from django.core.exceptions import ValidationError
+        from website_content.support_contact import normalize_contact_number
+        data = super().to_representation(instance)
+        # Fail closed even if a legacy/imported row bypassed ModelForm validation.
+        try:
+            phone = normalize_contact_number(instance.site_phone)
+        except ValidationError:
+            phone = ""
+        for prefix in ("whatsapp", "calling"):
+            data[f"{prefix}_number"] = phone
+            data[f"{prefix}_enabled"] = bool(phone)
+        return data
+
     class Meta:
         model = GeneralSettings
         fields = [
@@ -154,4 +176,6 @@ class PublicGeneralSettingsSerializer(serializers.ModelSerializer):
             "website_url",
             "company_logo_url",
             "favicon_url",
+            "whatsapp_enabled", "whatsapp_number", "calling_enabled", "calling_number",
+            "whatsapp_public_message", "whatsapp_customer_message", "whatsapp_purchaser_message",
         ]

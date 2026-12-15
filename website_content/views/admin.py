@@ -826,6 +826,10 @@ class GeneralSettingsAdminView(AdminSingletonAPIView):
     model = GeneralSettings
     serializer_class = GeneralSettingsSerializer
 
+    def get_object(self):
+        # The database singleton constraint also protects concurrent first reads.
+        return self.model.objects.get_or_create()[0]
+
 
 class GeneralSettingsLogoAdminView(AdminSingletonImageUploadAPIView):
     model = GeneralSettings

@@ -35,6 +35,8 @@ class GeneralSettingsPublicViewTests(APITestCase):
             "office_locality", "office_city", "office_district", "office_state", "office_pincode",
             "office_country", "office_phone", "support_email", "support_phone", "website_url",
             "company_logo_url", "favicon_url",
+            "whatsapp_enabled", "whatsapp_number", "calling_enabled", "calling_number",
+            "whatsapp_public_message", "whatsapp_customer_message", "whatsapp_purchaser_message",
         })
 
     def test_reflects_admin_updates(self):

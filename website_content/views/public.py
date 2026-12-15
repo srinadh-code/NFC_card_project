@@ -282,3 +282,8 @@ class ContactMessagePublicCreateView(APIView):
 class GeneralSettingsPublicView(PublicSingletonAPIView):
     model = GeneralSettings
     serializer_class = PublicGeneralSettingsSerializer
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        return response
