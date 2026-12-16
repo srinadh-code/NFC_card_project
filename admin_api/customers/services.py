@@ -1,7 +1,8 @@
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, prefetch_related_objects
 
 from accounts.models import User
 from accounts.roles import customized_profile_condition
+from admin_api.cards.inventory import with_card_configuration
 from nfc_cards.fulfilment import paid_orders
 from nfc_cards.models import NfcCard
 from nfc_cards.review import digital_profiles
@@ -41,6 +42,17 @@ def customer_directory(*, detail=False):
     return customer_accounts().prefetch_related(
         Prefetch("profile", queryset=profiles, to_attr="digital_profile"),
         Prefetch("order_recipients", queryset=allocations, to_attr="paid_allocations"),
-        "nfc_cards", "orders",
+        "orders",
     )
+
+
+def prefetch_customer_cards(customers):
+    if not customers:
+        return
+
+    cards = NfcCard.objects.filter(user_id__in=[customer.pk for customer in customers])
+    cards = with_card_configuration(cards).annotate(has_recipient_assignment=Exists(
+        OrderRecipient.objects.filter(assigned_card_id=OuterRef("pk")),
+    ))
+    prefetch_related_objects(customers, Prefetch("nfc_cards", queryset=cards))
 

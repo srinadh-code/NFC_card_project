@@ -6,7 +6,7 @@ from common.pagination import StandardPagination
 from common.response import error, success
 
 from .serializers import AdminCustomerDetailSerializer, AdminCustomerListSerializer
-from .services import customer_directory
+from .services import customer_directory, prefetch_customer_cards
 
 
 
@@ -35,6 +35,7 @@ class AdminCustomerListView(APIView):
 
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
+        prefetch_customer_cards(page)
         return paginator.get_paginated_response(AdminCustomerListSerializer(page, many=True).data)
 
 
@@ -45,6 +46,7 @@ class AdminCustomerDetailView(APIView):
         customer = customer_directory(detail=True).filter(pk=pk).first()
         if customer is None:
             return error("Customer not found.", status=404)
+        prefetch_customer_cards([customer])
 
         return success(AdminCustomerDetailSerializer(customer).data)
     

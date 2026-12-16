@@ -10,30 +10,37 @@ from profiles.models import Profile
 CONFIGURATIONS = ("INDIVIDUAL", "SHARED", "EXISTING", "UNASSIGNED", "NOT_APPLICABLE", "LEGACY", "REVIEW_INDIVIDUAL", "REVIEW_SHARED")
 
 
-def inventory_queryset():
-    from nfc_cards.review_groups import review_groups
-    review_cards = []
-    if NfcCard.objects.filter(card_type="REVIEW", recipient_assignments__isnull=False).exists():
-        for group in review_groups():
-            ids = [row.assigned_card_id for row in group["members"] if row.assigned_card_id and row.assigned_card.user_id == row.user_id]
-            if ids:
-                review_cards.append((group["anchor"].pk, group["item"].profile_configuration, ids))
+def _configuration_slot():
     # A physical card has at most one recipient assignment. Check actual
     # ownership/profile relationships instead of matching display strings.
-    slot = OrderRecipient.objects.filter(
+    return OrderRecipient.objects.filter(
         assigned_card_id=OuterRef("pk"), user_id=OuterRef("user_id"),
     ).filter(Q(card_type=OuterRef("card_type")) | Q(card_type="")).filter(
         Q(profile_id=OuterRef("user__profile__pk")) | Q(profile_id__isnull=True),
     ).order_by("pk")
-    historical = Order.objects.filter(assigned_card_id=OuterRef("pk"), customer_id=OuterRef("user_id"))
-    return NfcCard.objects.select_related("user__profile").order_by("-created_at", "-pk").annotate(
+
+
+def with_card_configuration(cards):
+    """Annotate physical cards using the inventory's fulfilment metadata."""
+    from nfc_cards.review_groups import review_groups
+
+    review_cards = []
+    review_slots = OrderRecipient.objects.filter(assigned_card_id__in=cards.filter(
+        card_type=NfcCard.CardType.REVIEW,
+    ).order_by().values("pk"))
+    if review_slots.exists():
+        for group in review_groups(order_ids=review_slots.order_by().values("order_id")):
+            ids = [row.assigned_card_id for row in group["members"] if row.assigned_card_id and row.assigned_card.user_id == row.user_id]
+            if ids:
+                review_cards.append((group["anchor"].pk, group["item"].profile_configuration, ids))
+    slot = _configuration_slot()
+    return cards.annotate(
         _review_group_id=Case(*[When(pk__in=ids, then=Value(anchor)) for anchor, mode, ids in review_cards], default=None, output_field=IntegerField()),
-        _review_mode=Case(*[When(pk__in=ids, then=Value(mode)) for anchor, mode, ids in review_cards], default=None, output_field=CharField()),
         profile_id=Case(When(card_type__in=DIGITAL_CARD_TYPES, then=F("user__profile__pk")), default=None, output_field=IntegerField()),
+    ).alias(
+        _review_mode=Case(*[When(pk__in=ids, then=Value(mode)) for anchor, mode, ids in review_cards], default=None, output_field=CharField()),
         _purchase_configuration=Subquery(slot.values("profile_configuration")[:1]),
         _repeat_source=Subquery(slot.values("repeat_source_id")[:1]),
-        order_id=Coalesce(Subquery(slot.values("order_id")[:1]), Subquery(historical.values("pk")[:1]), output_field=IntegerField()),
-        order_number=Coalesce(Subquery(slot.values("order__order_number")[:1]), Subquery(historical.values("order_number")[:1])),
     ).annotate(
         configuration=Case(
             When(user_id__isnull=True, then=Value("UNASSIGNED")),
@@ -45,6 +52,16 @@ def inventory_queryset():
             When(_purchase_configuration="INDIVIDUAL", then=Value("INDIVIDUAL")),
             default=Value("LEGACY"), output_field=CharField(),
         ),
+    )
+
+
+def inventory_queryset():
+    cards = NfcCard.objects.select_related("user__profile").order_by("-created_at", "-pk")
+    slot = _configuration_slot()
+    historical = Order.objects.filter(assigned_card_id=OuterRef("pk"), customer_id=OuterRef("user_id"))
+    return with_card_configuration(cards).annotate(
+        order_id=Coalesce(Subquery(slot.values("order_id")[:1]), Subquery(historical.values("pk")[:1]), output_field=IntegerField()),
+        order_number=Coalesce(Subquery(slot.values("order__order_number")[:1]), Subquery(historical.values("order_number")[:1])),
         group_key=Case(
             When(_review_group_id__isnull=False, then=Concat(Value("review:"), Cast("_review_group_id", CharField()))),
             When(profile_id__isnull=False, then=Concat(Value("profile:"), Cast("profile_id", CharField()))),

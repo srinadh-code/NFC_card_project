@@ -1,6 +1,9 @@
+from collections import Counter
+
 from rest_framework import serializers
 
 from accounts.models import User
+from nfc_cards.models import NfcCard
 from nfc_cards.serializers import NfcCardMiniSerializer
 from orders.models import Order
 
@@ -28,6 +31,7 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
     order_count = serializers.SerializerMethodField()
     recipient_allocation_count = serializers.SerializerMethodField()
     activated_card_count = serializers.SerializerMethodField()
+    assigned_card_breakdown = serializers.SerializerMethodField()
     profile_status = serializers.CharField(source="digital_profile.status", read_only=True, default=None)
     activation_status = serializers.SerializerMethodField()
     profile_url = serializers.ReadOnlyField(source="digital_profile.public_url", default=None)
@@ -49,6 +53,7 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
             "order_count",
             "recipient_allocation_count",
             "activated_card_count",
+            "assigned_card_breakdown",
             "profile_status",
             "activation_status",
             "profile_url",
@@ -72,7 +77,30 @@ class AdminCustomerListSerializer(serializers.ModelSerializer):
         return len(obj.paid_allocations)
 
     def get_activated_card_count(self, obj):
-        return sum(card.status == "ACTIVE" for card in obj.nfc_cards.all())
+        return sum(card.status == NfcCard.Status.ACTIVE for card in obj.nfc_cards.all())
+
+    def get_assigned_card_breakdown(self, obj):
+        digital = Counter()
+        review = Counter()
+        profile_ids = set()
+        review_group_ids = set()
+        for card in obj.nfc_cards.all():
+            if card.card_type == NfcCard.CardType.REVIEW:
+                configuration = "LEGACY" if card.configuration == "NOT_APPLICABLE" else card.configuration
+                review[configuration] += 1
+                if card._review_group_id is not None:
+                    review_group_ids.add(str(card._review_group_id))
+                elif not card.has_recipient_assignment:
+                    review_group_ids.add(f"legacy:{obj.pk}")
+            else:
+                digital[card.configuration] += 1
+                if card.profile_id is not None:
+                    profile_ids.add(card.profile_id)
+
+        return {
+            "digital_profile": {"total": digital.total(), "configurations": dict(digital), "profile_ids": sorted(profile_ids)},
+            "google_review": {"total": review.total(), "configurations": dict(review), "review_group_ids": sorted(review_group_ids)},
+        }
 
     def get_activation_status(self, obj):
         return "PENDING" if obj.recipient_activation_pending else "ACTIVATED"
