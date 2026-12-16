@@ -3057,6 +3057,7 @@ export interface ApiOrder {
 // (see customerAddressApi below) — the backend copies its fields into the
 // new order's shipping_* snapshot columns exactly once at creation time.
 export interface CreateOrderPayload {
+  existing_profile_purchase?: ExistingProfilePurchase
   purchaser_contact?: { full_name: string; phone: string }
   idempotency_key?: string
   items: { product_id: string; name: string; card_type: string; color: string; qty: number; price: number }[]
@@ -3404,10 +3405,11 @@ export const paymentsApi = {
     provider: PaymentProvider = "razorpay",
     recipients?: CheckoutRecipient[],
     purchaserContact?: { full_name: string; phone: string },
+    existingProfilePurchase?: ExistingProfilePurchase,
   ) =>
     request<RazorpayCheckout>("/payments/razorpay/checkout/", {
       method: "POST",
-      body: { address_id: addressId, provider, ...(provider === "dummy" ? { preview: true } : {}), ...(purchaserContact ? { purchaser_contact: purchaserContact } : {}), ...(recipients && recipients.length > 0 ? { recipients } : {}) },
+      body: { address_id: addressId, provider, ...(existingProfilePurchase ? { existing_profile_purchase: existingProfilePurchase } : {}), ...(provider === "dummy" ? { preview: true } : {}), ...(purchaserContact ? { purchaser_contact: purchaserContact } : {}), ...(recipients && recipients.length > 0 ? { recipients } : {}) },
     }),
 
   // Completes a temporary test payment started with provider "dummy".
@@ -3482,11 +3484,15 @@ export interface RepeatTarget {
   source_id: number; profile_id: number; profile_name: string; full_name: string;
   configuration: string; product_id: string; product_name: string; existing_cards: number;
 }
+export interface ExistingProfilePurchase {
+  source_id: number; product_id: string; qty: number; promo_code?: string; offer_id?: number | null
+}
 export interface RepeatOrder {
   id: number; order_number: string; date: string; status: string; quantity: number; profiles: RepeatTarget[];
 }
 export interface RepeatConsent { source_id: number; order_number: string; purchaser_name: string; approved: boolean }
 export const repeatPurchaseApi = {
+  quote: (selection: ExistingProfilePurchase) => request<{ cart: ApiCart; offers: ApiAvailableOffers }>("/payments/existing-profile/quote/", { method: "POST", body: selection }),
   orders: (page = 1) => requestPaginated<RepeatOrder>(`/customer/orders/repeat-eligible/?page=${page}`),
   consents: () => request<RepeatConsent[]>("/customer/orders/repeat-consents/"),
   setConsent: (sourceId: number, approved: boolean) => request<null>("/customer/orders/repeat-consents/", { method: "POST", body: { source_id: sourceId, approved } }),

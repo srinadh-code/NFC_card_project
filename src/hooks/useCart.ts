@@ -9,7 +9,7 @@ import type { CardType, CartLine } from "@/types"
 import type { PublicOrderCardPayload } from "@/types/content"
 import { unitPriceFor } from "@/lib/order-card-pricing"
 
-function toFrontendCartLine(item: ApiCartItem): CartLine {
+export function toFrontendCartLine(item: ApiCartItem): CartLine {
   return {
     lineId: String(item.id),
     repeatSourceId: item.repeat_source_id ?? undefined,
@@ -62,7 +62,7 @@ let mergedForCustomerId: string | null = null
  * customer's cached cart to another). Same returned shape either way, so
  * callers never need to know which source is active.
  */
-export function useCart() {
+export function useCart(enabled = true) {
   const customer = useCustomerAuthStore((s) => s.customer)
   const queryClient = useQueryClient()
 
@@ -75,14 +75,14 @@ export function useCart() {
   const cartQuery = useQuery({
     queryKey: ["cart", customer?.id],
     queryFn: cartApi.get,
-    enabled: Boolean(customer),
+    enabled: enabled && Boolean(customer),
   })
 
   const mergedGuestLinesRef = useRef(guestLines)
   mergedGuestLinesRef.current = guestLines
 
   useEffect(() => {
-    if (!customer) return
+    if (!enabled || !customer) return
     if (mergedForCustomerId === customer.id) return
     mergedForCustomerId = customer.id
     const lines = mergedGuestLinesRef.current
@@ -100,7 +100,7 @@ export function useCart() {
       queryClient.invalidateQueries({ queryKey: ["cart", customer.id] })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer?.id])
+  }, [customer?.id, enabled])
 
   const addMutation = useMutation({
     mutationFn: (line: Omit<CartLine, "lineId">) => cartApi.addItem(toApiCartItem(line)),

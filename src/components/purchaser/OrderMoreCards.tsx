@@ -8,9 +8,7 @@ import { Button } from "@/components/ui/button"
 import { ProductDetails } from "@/components/shop/ProductDetails"
 import { ErrorState } from "@/components/customer/ErrorState"
 import { publicWebsiteApi } from "@/lib/contentApi"
-import { repeatPurchaseApi, CARD_TYPE_MAP, type RepeatOrder, type RepeatTarget } from "@/lib/api"
-import { useCart } from "@/hooks/useCart"
-import { unitPriceFor } from "@/lib/order-card-pricing"
+import { repeatPurchaseApi, type RepeatOrder, type RepeatTarget } from "@/lib/api"
 import { formatDate } from "@/lib/mock-api"
 import { useCustomerAuthStore } from "@/store/auth-store"
 
@@ -24,20 +22,18 @@ export function OrderMoreCards() {
   const [productId, setProductId] = useState("")
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
-  const { addLineAsync } = useCart()
   const orders = useQuery({ queryKey: ["repeat-orders", customer?.id, page], queryFn: () => repeatPurchaseApi.orders(page), enabled: Boolean(customer) && open && step !== "type" })
   const catalog = useQuery({ queryKey: ["content", "public-order-card"], queryFn: publicWebsiteApi.getOrderCard, enabled: open && step === "quantity" })
   const products = (catalog.data?.products ?? []).filter((p) => p.card_type !== "REVIEW")
   const product = products.find((p) => p.product_id === productId) ?? products.find((p) => p.product_id === target?.product_id) ?? products[0]
   function selectTarget(value: RepeatTarget) { setTarget(value); setProductId(""); setStep("quantity") }
   async function checkout(qty: number) {
-    if (!product || !target) return
+    if (!product || !target || !customer) return
     setBusy(true)
     try {
-      await addLineAsync({ productId: product.product_id, name: product.name, qty,
-        cardType: CARD_TYPE_MAP[product.card_type] ?? "Custom", profileConfiguration: "SHARED",
-        repeatSourceId: target.source_id, color: { name: product.color_name || "Standard", hex: product.color_hex }, price: unitPriceFor(product, qty) })
-      setOpen(false); navigate("/checkout")
+      const selection = { source_id: target.source_id, product_id: product.product_id, qty }
+      await repeatPurchaseApi.quote(selection)
+      setOpen(false); navigate("/checkout", { state: { existingProfilePurchase: selection, purchaserId: customer.id } })
     } catch (error) { toast.error(error instanceof Error ? error.message : "Could not start checkout.") }
     finally { setBusy(false) }
   }

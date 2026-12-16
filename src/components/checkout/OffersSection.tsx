@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cartApi } from "@/lib/api"
 import { useCart } from "@/hooks/useCart"
+import type { useCheckoutCart } from "@/hooks/useCheckoutCart"
 import { formatCurrency, formatDate } from "@/lib/mock-api"
 import { usePublicSettings } from "@/hooks/usePublicSettings"
 
@@ -19,8 +20,9 @@ import { usePublicSettings } from "@/hooks/usePublicSettings"
  * already in `applied`); a promo code is the one thing the customer can
  * actually apply/remove here, mirroring Cart.tsx's own promo code box.
  */
-export function OffersSection({ enabled }: { enabled: boolean }) {
+export function OffersSection({ enabled, checkoutCart }: { enabled: boolean; checkoutCart?: ReturnType<typeof useCheckoutCart> }) {
   const { settings } = usePublicSettings()
+  const normalCart = useCart(!checkoutCart)
   const {
     promoCode,
     promoCodeError,
@@ -30,13 +32,13 @@ export function OffersSection({ enabled }: { enabled: boolean }) {
     applyOffer,
     removeOffer,
     isApplyingOffer,
-  } = useCart()
+  } = checkoutCart ?? normalCart
   const [promoInput, setPromoInput] = useState("")
 
   const offersQuery = useQuery({
     queryKey: ["cart-offers"],
     queryFn: cartApi.availableOffers,
-    enabled,
+    enabled: enabled && !checkoutCart,
   })
 
   async function handleApplyPromo() {
@@ -61,9 +63,10 @@ export function OffersSection({ enabled }: { enabled: boolean }) {
 
   if (!enabled) return null
 
-  const applied = offersQuery.data?.applied ?? []
-  const available = offersQuery.data?.available ?? []
-  const unavailable = offersQuery.data?.unavailable ?? []
+  const offers = checkoutCart ? checkoutCart.availableOffers : offersQuery.data
+  const applied = offers?.applied ?? []
+  const available = offers?.available ?? []
+  const unavailable = offers?.unavailable ?? []
 
   return (
     <div className="rounded-2xl border bg-card p-6 shadow-sm">
@@ -72,7 +75,7 @@ export function OffersSection({ enabled }: { enabled: boolean }) {
       </h2>
 
       <div className="mt-4 space-y-3">
-        {offersQuery.isLoading ? (
+        {(checkoutCart ? checkoutCart.offersLoading : offersQuery.isLoading) ? (
           <Skeleton className="h-16 w-full rounded-xl" />
         ) : (
           <>

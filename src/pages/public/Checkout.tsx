@@ -18,7 +18,7 @@ import { OffersSection } from "@/components/checkout/OffersSection"
 import { DesignerContactNotice } from "@/components/checkout/DesignerContactNotice"
 import { GuestCheckout } from "@/components/checkout/GuestCheckout"
 import { DummyPaymentDialog } from "@/components/checkout/DummyPaymentDialog"
-import { useCart } from "@/hooks/useCart"
+import { useCheckoutCart } from "@/hooks/useCheckoutCart"
 import { sanitizeCartLines } from "@/store/cart-store"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import {
@@ -81,6 +81,7 @@ export default function Checkout() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const customer = useCustomerAuthStore((s) => s.customer)
+  const checkoutCart = useCheckoutCart()
   const {
     lines,
     subtotal,
@@ -92,7 +93,8 @@ export default function Checkout() {
     promoCode,
     clearCart,
     isLoading: cartLoading,
-  } = useCart()
+    existingProfilePurchase,
+  } = checkoutCart
   const { settings } = usePublicSettings()
 
   const [purchaserContact, setPurchaserContact] = useState({ full_name: customer?.name ?? "", phone: customer?.phone ?? "" })
@@ -286,12 +288,12 @@ export default function Checkout() {
       if (activeCheckoutRef.current?.provider === "RAZORPAY") throw new Error("Your previous payment is pending reconciliation. Please check My Orders before trying again.")
       if (!paymentConfig.data?.enabled && paymentConfig.data?.dummy_enabled) {
         setDummyError(null)
-        const checkout = await paymentsApi.createCustomerCheckout(addressId, "dummy", recipients, purchaser)
+        const checkout = await paymentsApi.createCustomerCheckout(addressId, "dummy", recipients, purchaser, existingProfilePurchase)
         rememberCheckout(checkout)
         setDummyCheckout(checkout)
         return
       }
-      const checkout = await paymentsApi.createCustomerCheckout(addressId, "razorpay", recipients, purchaser)
+      const checkout = await paymentsApi.createCustomerCheckout(addressId, "razorpay", recipients, purchaser, existingProfilePurchase)
       rememberCheckout(checkout)
       checkoutId = checkout.checkout_id
       const paid = await payWithRazorpay(checkout, settings.site_name)
@@ -460,6 +462,7 @@ export default function Checkout() {
 
       await placeOrderMutation.mutateAsync({
         idempotency_key: idempotencyKey,
+        existing_profile_purchase: existingProfilePurchase,
         purchaser_contact: purchaser,
         items: validLines.map((l) => ({
           product_id: l.productId,
@@ -649,7 +652,7 @@ export default function Checkout() {
             </div>
           )}
 
-          <OffersSection enabled={lines.length > 0} />
+          <OffersSection enabled={lines.length > 0} checkoutCart={existingProfilePurchase ? checkoutCart : undefined} />
 
           {isFirstOrder && firstOrderDiscountAmount > 0 && (
             <div className="rounded-2xl border border-success/30 bg-success/5 p-4 text-sm">

@@ -41,8 +41,8 @@ before(async () => {
       if (!id.replaceAll("\\", "/").endsWith("/pages/public/Checkout.tsx")) return
       return code.replace('import { useCustomerAuthStore } from "@/store/auth-store"',
         'const useCustomerAuthStore = (select) => select({ customer: { id: "repeat-buyer", name: "Existing Owner", email: "owner@example.com", phone: "9876543210" } })')
-        .replace('import { useCart } from "@/hooks/useCart"',
-          'const useCart = () => ({ lines: globalThis.__repeatCheckoutLines, subtotal: () => 1000, total: () => 1000, isLoading: false })')
+        .replace('import { useCheckoutCart } from "@/hooks/useCheckoutCart"',
+          'const useCheckoutCart = () => ({ lines: globalThis.__repeatCheckoutLines, subtotal: () => 1000, total: () => 1000, isLoading: false })')
     },
   }] })
   Checkout = (await vite.ssrLoadModule("/src/pages/public/Checkout.tsx")).default

@@ -1,27 +1,30 @@
 import assert from 'node:assert/strict'
 import { before, after, test } from 'node:test'
 import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
 
 let vite, OrderMoreCards
 const runtime = { current: null }
 before(async () => {
   globalThis.__repeatDialogTest = runtime
-  vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', plugins: [{
+  vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: 'custom',
+    cacheDir: 'node_modules/.vite-repeat-dialog-test', optimizeDeps: { noDiscovery: true, include: [] },
+    resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } }, plugins: [{
     name: 'repeat-dialog-hooks', enforce: 'pre',
     transform(code, id) {
       if (!id.replaceAll('\\', '/').endsWith('/components/purchaser/OrderMoreCards.tsx')) return
       return code.replace('from "react"', 'from "virtual:repeat-react"')
         .replace('from "react-router-dom"', 'from "virtual:repeat-router"')
         .replace('from "@tanstack/react-query"', 'from "virtual:repeat-query"')
-        .replace('from "@/hooks/useCart"', 'from "virtual:repeat-cart"')
+        .replace('from "@/lib/api"', 'from "virtual:repeat-api"')
         .replace('from "@/store/auth-store"', 'from "virtual:repeat-auth"')
     },
     resolveId(id) { if (id.startsWith('virtual:repeat-')) return '\0' + id },
     load(id) {
       const r = 'globalThis.__repeatDialogTest.current'
       if (id === '\0virtual:repeat-react') return `export const useState = (...args) => ${r}.useState(...args)`
-      if (id === '\0virtual:repeat-router') return `export const Link = () => null; export const useNavigate = () => (path) => ${r}.navigated.push(path)`
-      if (id === '\0virtual:repeat-cart') return `export const useCart = () => ({ addLineAsync: async (line) => ${r}.added.push(line) })`
+      if (id === '\0virtual:repeat-router') return `export const Link = () => null; export const useNavigate = () => (path, options) => { ${r}.navigated.push(path); ${r}.navigationState = options?.state }`
+      if (id === '\0virtual:repeat-api') return `export const repeatPurchaseApi = { quote: async (selection) => { ${r}.selected.push(selection); if (${r}.quoteError) throw new Error('Unauthorized profile') }, orders() {} }`
       if (id === '\0virtual:repeat-auth') return `export const useCustomerAuthStore = (select) => select({ customer: { id: "purchaser1" } })`
       if (id === '\0virtual:repeat-query') return `export const useQuery = (options) => ${r}.query(options); export const useMutation = () => ({}); export const useQueryClient = () => ({})`
     },
@@ -35,7 +38,7 @@ const target = (id) => ({ source_id: id, profile_id: id, profile_name: `Profile 
 function harness(profiles = [target(1)]) {
   const values = []; let cursor = 0
   const h = {
-    added: [], navigated: [], queries: [], state: 'ready',
+    selected: [], navigated: [], queries: [], state: 'ready',
     orders: [{ id: 7, order_number: 'NXTRK123456', date: '2026-12-10', status: 'PAID', quantity: 3, profiles }],
     useState(initial) { const index = cursor++; if (!(index in values)) values[index] = initial; return [values[index], (value) => { values[index] = typeof value === 'function' ? value(values[index]) : value }] },
     query({ queryKey }) {
@@ -77,10 +80,27 @@ test('single unique profile automatically reaches quantity selection and checkou
   const details = elements(h.render()).find((e) => e.props?.existingProfileName)
   assert.equal(details.props.existingProfileName, 'Profile 1')
   await details.props.onBuyNow(5, 'SHARED')
-  assert.equal(h.added[0].repeatSourceId, 1)
-  assert.equal(h.added[0].qty, 5)
-  assert.equal(h.added[0].price, 850)
+  assert.deepEqual(h.selected, [{ source_id: 1, product_id: 'CUSTOM', qty: 5 }])
+  assert.deepEqual(h.navigationState, { existingProfilePurchase: h.selected[0], purchaserId: 'purchaser1' })
   assert.deepEqual(h.navigated, ['/checkout'])
+})
+
+test('changing profiles replaces the isolated selection and never appends shopping cart items', async () => {
+  const h = harness([target(1), target(2)]); start(h); click(h, 'NXTRK123456')
+  click(h, 'Profile 1')
+  await elements(h.render()).find((e) => e.props?.existingProfileName).props.onBuyNow(1)
+  click(h, 'Order More Cards'); click(h, 'Existing Profile'); click(h, 'NXTRK123456'); click(h, 'Profile 2')
+  await elements(h.render()).find((e) => e.props?.existingProfileName).props.onBuyNow(2)
+  assert.equal(h.navigationState.existingProfilePurchase.source_id, 2)
+  assert.equal(h.navigationState.existingProfilePurchase.qty, 2)
+  assert.equal(h.selected.length, 2)
+  assert.equal('items' in h.navigationState, false)
+})
+
+test('a rejected authorized-profile quote cannot navigate into checkout', async () => {
+  const h = harness(); start(h); click(h, 'NXTRK123456'); h.quoteError = true
+  await elements(h.render()).find((e) => e.props?.existingProfileName).props.onBuyNow(1)
+  assert.deepEqual(h.navigated, [])
 })
 test('multiple individual profiles require a selection and preserve the selected source ID', () => {
   const h = harness([target(1), target(2)]); start(h); click(h, 'NXTRK123456')
