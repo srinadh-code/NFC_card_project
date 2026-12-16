@@ -134,6 +134,7 @@ def serialize_priced_lines(priced_items):
             "card_type": p["item"].card_type,
             "color": p["item"].color_name,
             "repeat_source_id": getattr(p["item"], "repeat_source_id", None),
+            **({"purchase_flow": "existing_profile"} if getattr(p["item"], "existing_profile_purchase", False) else {}),
             "qty": p["item"].qty,
             "profile_configuration": getattr(p["item"], "profile_configuration", "INDIVIDUAL"),
             "unit_price": money(p["unit_price"]),
@@ -517,6 +518,7 @@ def create_checkout_session(
     session_ref="",
     provider=CheckoutSession.Provider.RAZORPAY,
     defer_reservation=False,
+    existing_profile_purchase=None,
 ):
     """Prices the checkout server-side, stores it as a CheckoutSession and
     opens the matching Razorpay order. Returns the session.
@@ -558,7 +560,11 @@ def create_checkout_session(
             )
         address_values = {f: getattr(saved, f) for f in ADDRESS_FIELDS}
         address_values.update(latitude=saved.latitude, longitude=saved.longitude)
-        cart = get_or_create_cart(customer)
+        if existing_profile_purchase is not None:
+            from orders.repeat_checkout import selected_repeat_cart
+            cart = selected_repeat_cart(customer, existing_profile_purchase)
+        else:
+            cart = get_or_create_cart(customer)
         lines = list(cart.items.all())
         if not lines:
             raise CheckoutError("Your cart is empty.")
@@ -804,7 +810,7 @@ def _fulfill(session, *, via, payment_ref=None):
             **{f: getattr(session, f) for f in ADDRESS_FIELDS},
         )
         CustomerOnboarding.objects.filter(user=user, source_order__isnull=True).update(source_order=order)
-    if session.customer_id:
+    if session.customer_id and not all(line.get("purchase_flow") == "existing_profile" for line in session.lines):
         clear_cart(session.customer)
 
     session.status = CheckoutSession.Status.FULFILLED

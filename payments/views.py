@@ -3,7 +3,7 @@ import logging
 from collections.abc import Mapping
 
 from rest_framework import serializers
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
@@ -213,6 +213,21 @@ class CheckoutCancelView(APIView):
         return success(result, message="Checkout closed." if result["released"] else "Payment is complete or awaiting reconciliation.")
 
 
+class ExistingProfileQuoteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from orders.repeat_checkout import selected_repeat_cart
+        from customer_management.customer_cart.serializers import CartSerializer
+        from customer_management.customer_cart.services import available_offers
+        customer = _activated_customer(request)
+        if customer is None:
+            return error("Please sign in as a purchaser.", status=403)
+        cart = selected_repeat_cart(customer, request.data)
+        return success({"cart": CartSerializer(cart, context={"customer": customer}).data,
+                        "offers": available_offers(customer, cart)})
+
+
 class RazorpayCheckoutView(APIView):
     """Starts a Razorpay payment. A signed-in customer pays for their own
     cart with one of their saved addresses; a guest sends contact details,
@@ -225,6 +240,8 @@ class RazorpayCheckoutView(APIView):
     def post(self, request):
         if not isinstance(request.data, Mapping):
             return error("Please check your details.", errors={"non_field_errors": ["Expected an object."]})
+        if "existing_profile_purchase" in request.data and not isinstance(request.data["existing_profile_purchase"], Mapping):
+            return error("Please select an authorized existing profile.", errors={"existing_profile_purchase": ["Expected a selection object."]})
         customer = _activated_customer(request)
         # "dummy" = temporary test payment instead of Razorpay (refused unless
         # DUMMY_PAYMENTS_ENABLED); anything else is Razorpay.
@@ -242,6 +259,7 @@ class RazorpayCheckoutView(APIView):
                     recipients=request.data.get("recipients"),
                     provider=provider,
                     defer_reservation=request.data.get("preview") is True,
+                    existing_profile_purchase=request.data.get("existing_profile_purchase"),
                 )
             else:
                 contact = GuestContactSerializer(data=request.data.get("contact") or {})

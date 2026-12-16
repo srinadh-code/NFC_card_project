@@ -253,8 +253,8 @@ class CustomerOrderCreateSerializer(serializers.Serializer):
     cart lines directly, which meant trusting whatever product/price a
     request claimed. Order items are now built by the view from the
     customer's own server-side cart (customer_management.customer_cart),
-    which is itself always looked up by request.user, never a client-
-    supplied id — see CustomerOrderListCreateView.post.
+    or an explicit existing_profile_purchase validated against their eligible
+    profiles and priced from the catalog — see CustomerOrderListCreateView.post.
 
     `address_id` selects one of the customer's own saved
     customer_addresses.CustomerAddress rows — its fields are copied (never
@@ -277,6 +277,7 @@ class CustomerOrderCreateSerializer(serializers.Serializer):
     address_id = serializers.IntegerField()
     recipients = serializers.JSONField()
     purchaser_contact = serializers.JSONField(required=False)
+    existing_profile_purchase = serializers.JSONField(required=False)
 
     def validate_address_id(self, value):
         from customer_management.customer_addresses.models import CustomerAddress

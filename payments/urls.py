@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("existing-profile/quote/", views.ExistingProfileQuoteView.as_view(), name="existing-profile-quote"),
     path("razorpay/config/", views.RazorpayConfigView.as_view(), name="razorpay-config"),
     path("recipient-email-availability/", views.RecipientEmailAvailabilityView.as_view(), name="recipient-email-availability"),
     path("checkout/cancel/", views.CheckoutCancelView.as_view(), name="checkout-cancel"),

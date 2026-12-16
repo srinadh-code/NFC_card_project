@@ -180,9 +180,13 @@ class CustomerOrderListCreateView(APIView):
                 status=400,
             )
 
-        # Always the authenticated customer's own cart — never a client-
-        # supplied items array, and never another customer's cart.
-        cart = get_or_create_cart(request.user)
+        # Normal checkout uses the purchaser's cart; additional cards use a
+        # separately authorized, catalog-priced selection without cart writes.
+        if "existing_profile_purchase" in data:
+            from .repeat_checkout import selected_repeat_cart
+            cart = selected_repeat_cart(request.user, data["existing_profile_purchase"])
+        else:
+            cart = get_or_create_cart(request.user)
         cart_items = list(cart.items.all())
         if not cart_items:
             return error("Your cart is empty.", status=400)
@@ -323,7 +327,8 @@ class CustomerOrderListCreateView(APIView):
 
         # Only this customer's cart — clear_cart is scoped by
         # cart__customer=request.user, never a global clear.
-        clear_cart(request.user)
+        if "existing_profile_purchase" not in data:
+            clear_cart(request.user)
         order.refresh_from_db()
         return success(OrderSerializer(order).data, message="Order placed.", status=201)
 
