@@ -29,6 +29,7 @@ def item_recipient_groups(order):
     order. Refuse inconsistent snapshots rather than guessing a recipient.
     """
     items = sorted(order.items.all(), key=lambda item: item.pk)
+    card_types = {item.card_type for item in items}
     recipients = sorted(order.recipients.all(), key=lambda row: row.pk)
     individual = [row for row in recipients if row.profile_configuration != "SHARED"]
     groups = []
@@ -38,7 +39,7 @@ def item_recipient_groups(order):
         else:
             rows, individual = individual[:item.qty], individual[item.qty:]
         valid = len(rows) == item.qty and all(
-            recipient_card_type(row) == item.card_type
+            recipient_card_type(row, item_card_types=card_types) == item.card_type
             and row.profile_configuration == item.profile_configuration
             and row.repeat_source_id == item.repeat_source_id
             for row in rows

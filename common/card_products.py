@@ -15,7 +15,7 @@ def allocation_card_type(card_type):
     return ""
 
 
-def recipient_card_type(recipient):
+def recipient_card_type(recipient, *, item_card_types=None):
     """Resolve a historical slot only when its product is unambiguous.
 
     Never guess a product from the purchaser's identity or rewrite an old
@@ -23,9 +23,9 @@ def recipient_card_type(recipient):
     """
     if recipient.card_type in CARD_TYPES:
         return recipient.card_type
-    types = set(recipient.order.items.values_list("card_type", flat=True))
+    types = item_card_types if item_card_types is not None else set(recipient.order.items.values_list("card_type", flat=True))
     if len(types) == 1:
-        card_type = types.pop()
+        card_type = next(iter(types))
         return card_type if card_type in CARD_TYPES else ""
     if recipient.assigned_card_id:
         card_type = recipient.assigned_card.card_type

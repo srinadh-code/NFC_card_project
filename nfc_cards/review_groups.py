@@ -7,12 +7,14 @@ from .models import NfcCard
 from .review_urls import validate_review_url
 
 
-def review_groups(user_id=None, order_id=None, anchor_id=None):
+def review_groups(user_id=None, order_id=None, anchor_id=None, *, order_ids=None):
     orders = paid_orders().filter(items__card_type="REVIEW")
     if user_id is not None:
         orders = orders.filter(recipients__user_id=user_id)
     if order_id is not None:
         orders = orders.filter(pk=order_id)
+    if order_ids is not None:
+        orders = orders.filter(pk__in=order_ids)
     if anchor_id is not None:
         orders = orders.filter(recipients__pk=anchor_id)
     groups = []
