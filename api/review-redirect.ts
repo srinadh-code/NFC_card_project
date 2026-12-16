@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { reviewIdentifier, reviewRedirectUrl, serveReviewRedirect } from "../server/review-redirect.ts"
+import { reviewIdentifier, reviewRedirectUrl, serveReviewRedirect } from "../server/review-redirect.js"
 
 export default function reviewRedirect(request: IncomingMessage, response: ServerResponse) {
   const url = reviewRedirectUrl(request)
