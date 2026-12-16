@@ -351,8 +351,6 @@ class CustomerOrderDetailView(APIView):
         return success(OrderSerializer(order).data)
 
 
-# Only orders that haven't left the warehouse yet are customer-cancellable;
-# every other status maps to the reason shown back to the customer.
 CUSTOMER_CANCELLABLE_STATUSES = {Order.Status.PENDING, Order.Status.PROCESSING}
 CANCEL_REJECTION_MESSAGES = {
     Order.Status.SHIPPED: "Unable to cancel this order because it has been shipped.",
@@ -364,13 +362,7 @@ CANCEL_REJECTION_MESSAGES = {
 
 
 class CustomerOrderCancelView(APIView):
-    """Lets a customer cancel their own order while it's still Pending or
-    Processing. Goes through the same apply_status_transition admin uses,
-    so the order, its tracking timeline, and the "Order cancelled"
-    notification behave exactly as an admin cancellation would — payment
-    status and any assigned card are left for admin reconciliation, same
-    as today. The row is locked so a concurrent admin status change (e.g.
-    to Shipped) can't interleave with the eligibility check."""
+    """Allow customers to cancel their own unpaid orders before shipment."""
 
     permission_classes = [IsAuthenticated]
 
@@ -384,6 +376,8 @@ class CustomerOrderCancelView(APIView):
                     CANCEL_REJECTION_MESSAGES.get(order.status, "This order can no longer be cancelled."),
                     status=400,
                 )
+            if order.payment_status in (Order.PaymentStatus.PAID, Order.PaymentStatus.REFUNDED):
+                return error("Customers cannot cancel an order after successful payment.", status=403)
             apply_status_transition(order, Order.Status.CANCELLED)
 
         order = Order.objects.select_related("customer").prefetch_related("items").get(pk=order.pk)
