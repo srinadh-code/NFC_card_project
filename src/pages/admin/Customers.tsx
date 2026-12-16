@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useEffect, useId, useState } from "react"
+import { Link, useNavigate } from "react-router-dom"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Search, Download, Eye, MoreHorizontal } from "lucide-react"
+import { ChevronDown, Search, Download, Eye, MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
@@ -17,12 +17,77 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { StatusBadge } from "@/components/admin/StatusBadge"
+import { reviewGroupLink } from "@/components/admin/AdminReviewGroups"
 import { TablePagination } from "@/components/admin/TablePagination"
 import { downloadCsv } from "@/components/admin/export-csv"
-import { adminCustomerApi, ApiError } from "@/lib/api"
+import { adminCustomerApi, ApiError, INVENTORY_CONFIGURATION_LABELS, type AdminCustomerListItem } from "@/lib/api"
 import { formatDate } from "@/lib/mock-api"
 
 const PAGE_SIZE = 10
+
+const DIGITAL_CONFIGURATIONS = [
+  ["INDIVIDUAL", INVENTORY_CONFIGURATION_LABELS.INDIVIDUAL],
+  ["SHARED", "Shared Profile"],
+  ["EXISTING", "Existing Profile / Additional Cards"],
+  ["LEGACY", "Legacy Profile"],
+] as const
+
+const REVIEW_CONFIGURATIONS = [
+  ["REVIEW_INDIVIDUAL", INVENTORY_CONFIGURATION_LABELS.REVIEW_INDIVIDUAL],
+  ["REVIEW_SHARED", "Shared Review"],
+  ["LEGACY", "Legacy Review"],
+] as const
+
+function AssignedCards({ customer }: { customer: AdminCustomerListItem }) {
+  const [expanded, setExpanded] = useState(false)
+  const detailsId = useId()
+  const { cardCount, activatedCardCount, assignedCardBreakdown } = customer
+  const digital = assignedCardBreakdown?.digital_profile
+  const review = assignedCardBreakdown?.google_review
+  const products = [
+    { title: "Digital Profile", data: digital, configurations: DIGITAL_CONFIGURATIONS, color: "text-blue-700 dark:text-blue-300" },
+    { title: "Google Review", data: review, configurations: REVIEW_CONFIGURATIONS, color: "text-green-700 dark:text-green-300" },
+  ]
+
+  return (
+    <div className="min-w-28 max-w-44 space-y-1.5">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={detailsId}
+        className="flex cursor-pointer items-center gap-1 rounded-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {cardCount} {cardCount === 1 ? "Card" : "Cards"}
+        <ChevronDown aria-hidden="true" className={`size-3.5 ${expanded ? "rotate-180" : ""}`} />
+      </button>
+      {products.map(({ title, data, configurations, color }) => data && data.total > 0 && (
+        <div key={title} className={`text-xs ${color}`}>
+          <p className="font-medium">{title}: {data.total}</p>
+          {configurations.map(([key, label]) => {
+            const count = data.configurations[key]
+            return count ? <p key={key}>{label}: {count}</p> : null
+          })}
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">{activatedCardCount} active</p>
+      <div id={detailsId} hidden={!expanded} className="space-y-1.5 border-t pt-1.5 text-xs">
+        <p className="text-muted-foreground">{cardCount - activatedCardCount} non-active</p>
+        {digital?.profile_ids.map((id) => (
+          <Link key={id} to={`/admin/profiles?profile=${id}`} className="block text-blue-700 underline dark:text-blue-300">
+            Digital Profile #{id}
+          </Link>
+        ))}
+        {review?.review_group_ids.map((id) => (
+          <Link key={id} to={reviewGroupLink(id)} className="block break-all text-green-700 underline dark:text-green-300">
+            Review Group #{id}
+          </Link>
+        ))}
+        <Link to={`/admin/customers/${customer.id}`} className="block text-primary underline">View customer details</Link>
+      </div>
+    </div>
+  )
+}
 
 export default function AdminCustomers() {
   const navigate = useNavigate()
@@ -192,7 +257,7 @@ export default function AdminCustomers() {
                         <StatusBadge status={c.status} />
                       </TableCell>
                       <TableCell>{c.recipientAllocationCount}</TableCell>
-                      <TableCell>{c.cardCount}<p className="text-xs text-muted-foreground">{c.activatedCardCount} active</p></TableCell>
+                      <TableCell className="whitespace-normal"><AssignedCards customer={c} /></TableCell>
                       <TableCell><StatusBadge status={c.profileStatus} /></TableCell>
                       <TableCell><StatusBadge status={c.activationStatus} /></TableCell>
                       <TableCell className="text-muted-foreground">{formatDate(c.joinedOn)}</TableCell>
