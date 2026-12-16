@@ -1733,6 +1733,16 @@ export const adminNfcApi = {
 // Admin customer directory
 // ---------------------------------------------------------------------
 
+interface AssignedCardProduct {
+  total: number
+  configurations: Partial<Record<InventoryConfiguration, number>>
+}
+
+interface AssignedCardBreakdown {
+  digital_profile: AssignedCardProduct & { profile_ids: number[] }
+  google_review: AssignedCardProduct & { review_group_ids: string[] }
+}
+
 interface ApiAdminCustomerListItem {
   profile_url?: string | null
   id: number
@@ -1748,6 +1758,7 @@ interface ApiAdminCustomerListItem {
   card_count: number
   recipient_allocation_count?: number
   activated_card_count?: number
+  assigned_card_breakdown?: AssignedCardBreakdown
   activation_status?: "PENDING" | "ACTIVATED"
   profile_status?: "ACTIVE" | "SUSPENDED" | null
 }
@@ -1787,6 +1798,7 @@ export interface AdminCustomerListItem {
   cardCount: number
   recipientAllocationCount: number
   activatedCardCount: number
+  assignedCardBreakdown?: AssignedCardBreakdown
   activationStatus: "Pending" | "Activated"
   profileStatus: "Active" | "Suspended" | "Not applicable"
 }
@@ -1815,6 +1827,7 @@ function toFrontendCustomerListItem(c: ApiAdminCustomerListItem): AdminCustomerL
     cardCount: c.card_count,
     recipientAllocationCount: c.recipient_allocation_count ?? 0,
     activatedCardCount: c.activated_card_count ?? 0,
+    assignedCardBreakdown: c.assigned_card_breakdown,
     activationStatus: c.activation_status === "PENDING" ? "Pending" : "Activated",
     profileStatus: c.profile_status === null ? "Not applicable" : c.profile_status === "SUSPENDED" ? "Suspended" : "Active",
   }
