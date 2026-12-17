@@ -256,14 +256,14 @@ export function ProductDetails({
 
         <div className={cn("min-w-0 space-y-4", isReview && "rounded-2xl border border-border bg-card p-4 sm:p-5")}>
           <div aria-live="polite" className={cn("text-sm", isReview ? "space-y-4" : "rounded-2xl border border-border bg-secondary/60 p-4")}>
-            {!existingProfileName && <h3 className="mb-3 font-semibold text-foreground">Order Summary</h3>}
+            {(!existingProfileName || isReview) && <h3 className="mb-3 font-semibold text-foreground">Order Summary</h3>}
             <dl className={cn("mb-3 space-y-3 [&>div]:gap-3 [&_dt]:text-muted-foreground [&_dd]:text-right [&_dd]:font-semibold", isReview && "border-b border-border pb-5")}>
               <div className="flex justify-between"><dt>{existingProfileName ? "Additional Physical NFC Cards" : "Physical NFC Cards"}</dt><dd>{qty}</dd></div>
               {!existingProfileName && product.card_type !== "REVIEW" && <div className="flex justify-between"><dt>Profile Configuration</dt><dd>{shared ? "Shared Business" : "Separate Individual"}</dd></div>}
-              <div className="flex justify-between"><dt>{existingProfileName ? "Existing Digital Profiles" : product.card_type === "REVIEW" ? "Digital Profiles" : "Digital Profiles Required"}</dt><dd>{product.card_type === "REVIEW" ? 0 : shared ? 1 : qty}</dd></div>
-              {product.card_type === "REVIEW" && <div className="flex justify-between"><dt>Review Destinations</dt><dd>{shared ? 1 : qty}</dd></div>}
+              {!(existingProfileName && isReview) && <div className="flex justify-between"><dt>{existingProfileName ? "Existing Digital Profiles" : isReview ? "Digital Profiles" : "Digital Profiles Required"}</dt><dd>{isReview ? 0 : shared ? 1 : qty}</dd></div>}
+              {isReview && <div className="flex justify-between"><dt>{existingProfileName ? "Existing Review Destinations" : "Review Destinations"}</dt><dd>{shared ? 1 : qty}</dd></div>}
               <div className="flex justify-between"><dt>Recipient Emails Required</dt><dd>{shared ? 1 : qty}</dd></div>
-              {existingProfileName && <><div className="flex justify-between"><dt>New Digital Profiles</dt><dd>0</dd></div><div className="flex justify-between"><dt>New Customer Accounts</dt><dd>0</dd></div></>}
+              {existingProfileName && <>{!isReview && <div className="flex justify-between"><dt>New Digital Profiles</dt><dd>0</dd></div>}<div className="flex justify-between"><dt>New Customer Accounts</dt><dd>0</dd></div></>}
             </dl>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">

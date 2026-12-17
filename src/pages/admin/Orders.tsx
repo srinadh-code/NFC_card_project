@@ -382,7 +382,7 @@ export default function AdminOrders() {
                       <TableCell>{productSummary(o)}</TableCell>
                       <TableCell>
                         <OrderConfigurationAction order={o} onView={viewOrder} />
-                        {o.purchaseConfiguration === "EXISTING_PROFILE" && <p className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">Additional Cards</p>}
+                        {(o.purchaseConfiguration === "EXISTING_PROFILE" || o.purchaseConfiguration === "EXISTING_REVIEW") && <p className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">Additional Cards</p>}
                       </TableCell>
                       <TableCell><button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => viewOrder(o.id)} aria-label={`View recipients for ${o.items.reduce((sum, item) => sum + item.qty, 0)} cards in order ${o.orderNumber ?? o.id}`}>{o.items.reduce((sum, item) => sum + item.qty, 0)}</button></TableCell>
                       <TableCell>{formatCurrency(o.total)}</TableCell>

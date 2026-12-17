@@ -2,7 +2,8 @@
   --support-inset: 20px;
   --support-safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
-  right: calc(var(--support-inset) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--support-inset) + max(var(--support-safe-bottom), var(--support-viewport-bottom, 0px)));
+  right: calc(var(--support-inset) + max(env(safe-area-inset-right, 0px), var(--support-viewport-right, 0px)));
   z-index: 20;
   display: flex;
   flex-direction: column;

@@ -22,7 +22,7 @@ export type OrderStatus =
   | "Cancelled"
 export type PurchaseConfiguration =
   | "INDIVIDUAL_PROFILE" | "SHARED_PROFILE" | "EXISTING_PROFILE"
-  | "INDIVIDUAL_REVIEW" | "SHARED_REVIEW" | "MIXED" | "LEGACY"
+  | "INDIVIDUAL_REVIEW" | "SHARED_REVIEW" | "EXISTING_REVIEW" | "MIXED" | "LEGACY"
 export type OrderConfigurationTarget = { id: number; label: string } & (
   | { kind: "order" | "profile" }
   | { kind: "review"; recipient_ids: number[]; inventory_group: string | null; review_group_id?: number | null }
@@ -373,7 +373,7 @@ export interface Product {
 
 export interface CartLine {
   repeatSourceId?: number
-  repeatRecipient?: { full_name: string; email: string; phone: string; profile_id: number; profile_name: string; previous_order: string } | null
+  repeatRecipient?: { full_name: string; email: string; phone: string; profile_id?: number; review_group_id?: number; profile_name: string; previous_order: string } | null
   profileConfiguration?: "INDIVIDUAL" | "SHARED"
   lineId: string
   productId: string

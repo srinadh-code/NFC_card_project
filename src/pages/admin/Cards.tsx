@@ -41,7 +41,7 @@ import { TablePagination } from "@/components/admin/TablePagination"
 import { CardFormDialog, type CardFormValues } from "@/components/admin/CardFormDialog"
 import { CustomerPicker } from "@/components/admin/CustomerPicker"
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog"
-import { adminNfcApi, ApiError, INVENTORY_CONFIGURATION_LABELS, type InventoryConfiguration } from "@/lib/api"
+import { adminNfcApi, ApiError, INVENTORY_CONFIGURATION_LABELS, type InventoryConfigurationFilter } from "@/lib/api"
 import { InventoryCardTable, ProfileInventoryGroup } from "@/components/admin/CardInventoryViews"
 import { cn } from "@/lib/utils"
 import { formatDate } from "@/lib/mock-api"
@@ -72,7 +72,7 @@ export default function AdminCards() {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<CardStatus | "All">("All")
   const [page, setPage] = useState(1)
-  const [configuration, setConfiguration] = useState<InventoryConfiguration | "All">("All")
+  const [configuration, setConfiguration] = useState<InventoryConfigurationFilter>("All")
   const [view, setView] = useState<"cards" | "profiles">(linkedReviewGroup || params.get("view") === "profiles" ? "profiles" : "cards")
   const [groupPage, setGroupPage] = useState(1)
   const [focusedGroup, setFocusedGroup] = useState(linkedReviewGroup)
@@ -110,6 +110,7 @@ export default function AdminCards() {
   })
 
   const filters = { search: search || undefined, status: statusFilter, configuration }
+  const filtered = Boolean(search) || statusFilter !== "All" || configuration !== "All"
   const groupQuery = useQuery({
     queryKey: ["admin-card-profiles", groupPage, search, statusFilter, configuration, focusedGroup],
     queryFn: () => adminNfcApi.groups({ ...filters, page: groupPage, groupKey: focusedGroup }),
@@ -120,7 +121,7 @@ export default function AdminCards() {
   const failed = view === "cards" ? isError : groupQuery.isError
   const failure = view === "cards" ? error : groupQuery.error
   const retry = () => view === "cards" ? refetch() : groupQuery.refetch()
-  function chooseConfiguration(value: InventoryConfiguration | "All") {
+  function chooseConfiguration(value: InventoryConfigurationFilter) {
     setConfiguration(value)
     setPage(1)
     setGroupPage(1)
@@ -240,7 +241,7 @@ export default function AdminCards() {
       </TableCell>
       <TableCell>{c.customerName ?? "Unassigned"}</TableCell>
       <TableCell className="text-muted-foreground">{c.customerEmail || "—"}</TableCell>
-      <TableCell>{c.configuration ? INVENTORY_CONFIGURATION_LABELS[c.configuration] : "Unknown / Legacy"}</TableCell>
+      <TableCell>{INVENTORY_CONFIGURATION_LABELS[c.configuration ?? "LEGACY"]}</TableCell>
       <TableCell>{c.profileId ? `#${c.profileId}` : "\u2014"}</TableCell>
       <TableCell>
         <StatusBadge status={c.status} />
@@ -325,11 +326,14 @@ export default function AdminCards() {
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {([
           { label: "Total NFC Cards", count: summary?.total, filter: "All" },
-          { label: "Shared Profile Cards", count: summary?.shared, filter: "SHARED" },
           { label: "Individual Profile Cards", count: summary?.individual, filter: "INDIVIDUAL" },
+          { label: "Shared Profile Cards", count: summary?.shared, filter: "SHARED" },
+          { label: INVENTORY_CONFIGURATION_LABELS.EXISTING, count: summary?.existing, filter: "EXISTING" },
+          { label: "Google Review Cards", count: summary?.review, filter: "REVIEW" },
+          { label: "Unassigned Cards", count: summary?.unassigned, filter: "UNASSIGNED" },
         ] as const).map((item) => <button key={item.label} type="button" aria-pressed={configuration === item.filter} onClick={() => chooseConfiguration(item.filter)} className={cn("rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50", configuration === item.filter && "border-primary bg-primary/5")}>
           <span className="block text-sm text-muted-foreground">{item.label}</span><span className="mt-1 block text-2xl font-semibold">{item.count ?? "\u2014"}</span>
         </button>)}
@@ -347,9 +351,9 @@ export default function AdminCards() {
                 onChange={(e) => setSearchInput(e.target.value)}
               />
             </div>
-            <Select value={configuration} onValueChange={(value) => chooseConfiguration(value as InventoryConfiguration | "All")}>
+            <Select value={configuration} onValueChange={(value) => chooseConfiguration(value as InventoryConfigurationFilter)}>
               <SelectTrigger className="w-full sm:w-56" aria-label="Filter purchase configuration"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="All">All Configurations</SelectItem>{Object.entries(INVENTORY_CONFIGURATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+              <SelectContent><SelectItem value="All">All Configurations</SelectItem><SelectItem value="REVIEW">Google Review Cards</SelectItem>{Object.entries(INVENTORY_CONFIGURATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
             </Select>
             <Select
               value={statusFilter}
@@ -394,12 +398,12 @@ export default function AdminCards() {
               </Button>
             </div>
           ) : view === "cards" ? <>
-            <InventoryCardTable cards={cards} groups={data?.groups} renderRow={renderRow} highlightShared fetching={isFetching} />
-            <p className="text-xs text-muted-foreground">Showing {cards.length} of {totalItems} matching physical cards across {data?.profileCount ?? "\u2014"} profiles. Shared groups may continue on another page.</p>
+            <InventoryCardTable cards={cards} groups={data?.groups} renderRow={renderRow} highlightGroups filtered={filtered} fetching={isFetching} />
+            <p className="text-xs text-muted-foreground">Showing {cards.length} of {totalItems} matching physical cards across {data?.profileCount ?? "\u2014"} profiles. Groups may continue on another page.</p>
             <TablePagination page={page} totalPages={totalPages} onPageChange={setPage} totalItems={totalItems} pageSize={PAGE_SIZE} />
           </> : <>
             <div className="space-y-3">
-              {groupQuery.data?.data.map((group) => <ProfileInventoryGroup key={`${group.key}:${search}:${statusFilter}:${configuration}`} group={group} filters={filters} expanded={expanded.has(group.key)} onToggle={() => setExpanded((previous) => {
+              {groupQuery.data?.data.map((group) => <ProfileInventoryGroup key={`${group.key}:${search}:${statusFilter}:${configuration}`} group={group} filters={filters} filtered={filtered} expanded={expanded.has(group.key)} onToggle={() => setExpanded((previous) => {
                 const next = new Set(previous)
                 if (next.has(group.key)) next.delete(group.key)
                 else next.add(group.key)

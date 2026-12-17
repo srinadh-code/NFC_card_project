@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ErrorState } from "@/components/customer/ErrorState"
 import { downloadQrPng, downloadQrSvg, downloadQrPdf, getQrPngDataUrl, shareOrCopyLink } from "@/components/customer/qr-utils"
-import { googleReviewApi, ApiError, fieldErrorMessage, type GoogleReviewWorkspace } from "@/lib/api"
+import { googleReviewApi, nfcApi, ApiError, fieldErrorMessage, type GoogleReviewWorkspace } from "@/lib/api"
 import { googleReviewKey, useGoogleReview } from "@/hooks/useGoogleReview"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import { populateQrPrintDocument } from "@/lib/qr-print"
@@ -28,8 +28,12 @@ function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace:
   const [reviewUrl, setReviewUrl] = useState(workspace.google_review_url)
   const [qrResult, setQrResult] = useState({ url: "", image: "", error: false })
   const [busy, setBusy] = useState(false)
-  const qrCard = ["ACTIVE", "ASSIGNED"].flatMap((status) => workspace.cards.filter((card) => card.status === status)).find((card) => safeProgrammingUrl(card.programming_url, import.meta.env.DEV))
-  const programmingUrl = qrCard ? safeProgrammingUrl(qrCard.programming_url, import.meta.env.DEV) : null
+  const [selectedCardId, setSelectedCardId] = useState<number>()
+  const qrCard = workspace.cards.find((card) => card.id === selectedCardId)
+    ?? ["ACTIVE", "ASSIGNED"].flatMap((status) => workspace.cards.filter((card) => card.status === status)).find((card) => safeProgrammingUrl(card.programming_url, import.meta.env.DEV))
+    ?? workspace.cards[0]
+  const programmingUrl = qrCard && (qrCard.status === "ACTIVE" || qrCard.status === "ASSIGNED")
+    ? safeProgrammingUrl(qrCard.programming_url, import.meta.env.DEV) : null
   const ready = workspace.configured && Boolean(programmingUrl)
   const qrUrl = ready ? programmingUrl : null
   const qrImage = qrResult.url === qrUrl ? qrResult.image : ""
@@ -51,6 +55,11 @@ function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace:
       toast.success("Business settings saved.")
     },
     onError: (error) => toast.error(message(error)),
+  })
+  const activate = useMutation({
+    mutationFn: (id: number) => nfcApi.activateAssigned(String(id)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: googleReviewKey(customer?.id) }),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not activate this card."),
   })
   const reviewUrlError = save.error instanceof ApiError ? fieldErrorMessage(save.error.errors, "google_review_url") : null
   const businessNameError = save.error instanceof ApiError ? fieldErrorMessage(save.error.errors, "business_name") : null
@@ -114,12 +123,19 @@ function GoogleReviewContent({ workspace, onSelectGroup, groupId }: { workspace:
         </div>
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Review QR code</CardTitle><CardDescription>The same QR link keeps working when you update the destination.</CardDescription></CardHeader><CardContent className="space-y-4">
+        {workspace.cards.length > 1 && <div className="space-y-2">
+          <Label htmlFor="review-physical-card">Physical card</Label>
+          <select id="review-physical-card" value={qrCard?.id} onChange={(event) => setSelectedCardId(Number(event.target.value))} className="w-full rounded-lg border bg-background p-3 text-foreground">
+            {workspace.cards.map((card) => <option key={card.id} value={card.id}>{card.serial_number} · {card.status}</option>)}
+          </select>
+        </div>}
+        {qrCard?.status === "ASSIGNED" && <Button size="sm" variant="outline" disabled={activate.isPending} onClick={() => activate.mutate(qrCard.id)}>Activate Card</Button>}
         {ready ? <>
           {qrCard?.status !== "ACTIVE" && <p className="text-sm text-muted-foreground">Your QR code is ready to download. Activate this assigned card before customers scan it or tap the NFC card.</p>}
           <div className="flex justify-center rounded-xl border bg-white p-4">{qrImage ? <img src={qrImage} width={240} height={240} alt="Google Review QR code" /> : <p className="py-12 text-sm text-slate-600">{qrError ? "Couldn't generate the QR preview. Downloads remain available." : "Generating QR code…"}</p>}</div>
           <p className="break-all text-xs text-muted-foreground">{qrUrl}</p>
           <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => exportQr("png")} disabled={busy}><Download />PNG</Button><Button size="sm" variant="outline" onClick={() => exportQr("svg")} disabled={busy}>SVG</Button><Button size="sm" variant="outline" onClick={() => exportQr("pdf")} disabled={busy}>PDF</Button><Button size="sm" variant="outline" onClick={print} disabled={!qrImage}><Printer />Print</Button><Button size="sm" variant="outline" onClick={copy}><Copy />Copy</Button><Button size="sm" variant="outline" onClick={share}><Share2 />Share</Button></div>
-        </> : <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">{!workspace.configured ? "Save your business name and Google Maps destination to configure your card." : workspace.cards.length === 0 ? "Your NFC link and QR code will appear automatically after a physical Google Review card is assigned." : workspace.cards.some((card) => card.status === "ACTIVE" || card.status === "ASSIGNED") ? "The public NFC link is unavailable. Contact support before programming this card." : "Your review card is unavailable. Contact support to restore access."}</p>}
+        </> : <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">{!workspace.configured ? "Save your business name and Google Maps destination to configure your card." : !qrCard ? "Your NFC link and QR code will appear automatically after a physical Google Review card is assigned." : qrCard.status === "ACTIVE" || qrCard.status === "ASSIGNED" ? "The public NFC link is unavailable. Contact support before programming this card." : "Your review card is unavailable. Contact support to restore access."}</p>}
       </CardContent></Card>
     </div>
   </div>

@@ -13,6 +13,7 @@ export const purchaseConfigurations = {
   EXISTING_PROFILE: { label: "Existing Profile", color: "bg-purple-500/10 text-purple-800 dark:text-purple-300" },
   INDIVIDUAL_REVIEW: { label: "Individual Review", color: individualColor },
   SHARED_REVIEW: { label: "Shared Review", color: sharedColor },
+  EXISTING_REVIEW: { label: "Existing Review Group", color: "bg-purple-500/10 text-purple-800 dark:text-purple-300" },
   MIXED: { label: "Mixed Order", color: "bg-amber-500/10 text-amber-800 dark:text-amber-300" },
   LEGACY: { label: "Legacy", color: "bg-muted text-muted-foreground" },
 } satisfies Record<PurchaseConfiguration, { label: string; color: string }>
