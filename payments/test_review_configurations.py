@@ -189,7 +189,7 @@ class ReviewConfigurationTests(APITestCase):
             response = self.assign(order, [{"recipient_id": row.pk, "new_card": {}} for row in order.recipients.all()])
             self.assertEqual(response.status_code, 200, response.data)
         inventory = self.client.get(reverse("admin-cards"), {"view": "profiles", "configuration": "REVIEW_SHARED"}).data
-        self.assertEqual(inventory["inventory_summary"], {"total": 6, "shared": 0, "individual": 0})
+        self.assertEqual(inventory["inventory_summary"], {"total": 6, "shared": 0, "individual": 0, "existing": 0, "review": 6, "unassigned": 0})
         self.assertEqual(inventory["profile_count"], 0)
         self.assertEqual(len(inventory["data"]), 2)
         self.assertEqual({row["total_cards"] for row in inventory["data"]}, {3})

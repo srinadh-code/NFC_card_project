@@ -870,15 +870,14 @@ class CustomerOrderOwnershipTests(AuthenticatedAPITestCase):
 
 
 class CustomerOrderCancelTests(AuthenticatedAPITestCase):
-    """Customer-side cancellation: allowed only while Pending/Processing,
-    enforced server-side, and scoped to the customer's own orders."""
+    """Customer cancellation applies to the customer's own unpaid orders before shipment."""
 
-    def _order(self, order_status, customer=None):
+    def _order(self, order_status, customer=None, payment_status=Order.PaymentStatus.PENDING):
         return Order.objects.create(
             customer=customer or self.user,
             amount="499.00",
             payment_method=Order.PaymentMethod.COD,
-            payment_status=Order.PaymentStatus.PAID,
+            payment_status=payment_status,
             status=order_status,
             shipping_line1="123 Main St",
             shipping_city="Hyderabad",
@@ -889,7 +888,7 @@ class CustomerOrderCancelTests(AuthenticatedAPITestCase):
     def _cancel(self, order):
         return self.client.post(reverse("my-order-cancel", args=[order.pk]))
 
-    def test_pending_and_processing_orders_can_be_cancelled(self):
+    def test_unpaid_pending_and_processing_orders_can_be_cancelled(self):
         for order_status in (Order.Status.PENDING, Order.Status.PROCESSING):
             order = self._order(order_status)
             response = self._cancel(order)
@@ -897,8 +896,29 @@ class CustomerOrderCancelTests(AuthenticatedAPITestCase):
             self.assertEqual(response.data["data"]["status"], "CANCELLED")
             order.refresh_from_db()
             self.assertEqual(order.status, Order.Status.CANCELLED)
-            # Payment is left for admin reconciliation, same as an admin cancel.
-            self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+            self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+
+    def test_paid_and_refunded_orders_cannot_be_cancelled(self):
+        for order_status in (Order.Status.PENDING, Order.Status.PROCESSING):
+            for payment_status in (Order.PaymentStatus.PAID, Order.PaymentStatus.REFUNDED):
+                with self.subTest(order_status=order_status, payment_status=payment_status):
+                    order = self._order(order_status, payment_status=payment_status)
+                    response = self._cancel(order)
+
+                    self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+                    order.refresh_from_db()
+                    self.assertEqual(order.status, order_status)
+                    self.assertEqual(order.payment_status, payment_status)
+
+    def test_admin_can_still_cancel_a_paid_order(self):
+        order = self._order(Order.Status.PENDING, payment_status=Order.PaymentStatus.PAID)
+        self.client.force_authenticate(make_user(email="admin@example.com", role="ADMIN"))
+        response = self.client.post(reverse("admin-order-status", args=[order.pk]), {"status": Order.Status.CANCELLED})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CANCELLED)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
 
     def test_cancelling_unassigned_order_releases_recipient_email_reservation(self):
         order = self._order(Order.Status.PENDING)

@@ -8,14 +8,15 @@ from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView
 
+from accounts.onboarding import queue_card_assignment_emails
 from admin_api.permissions import IsAdminRole
 from admin_api.orders.services import assign_card_to_order
 from common.pagination import StandardPagination
 from common.response import error, success
 from common.card_products import DIGITAL_CARD_TYPES
-from nfc_cards.fulfilment import fulfilment_orders, item_recipient_groups, order_fulfilment, paid_orders, review_partitions
+from nfc_cards.fulfilment import fulfilment_orders, item_recipient_groups, order_fulfilment, paid_orders
 from nfc_cards.models import NfcCard
-from nfc_cards.review_groups import card_review_destination, review_card_is_active, review_groups
+from nfc_cards.review_groups import card_review_destination, review_card_is_active, review_groups, review_groups_from_orders
 from orders.models import Order, OrderRecipient
 from .serializers import AdminCardWriteSerializer, NfcCardAdminSerializer
 
@@ -109,8 +110,8 @@ def assign_batch(order_id, data):
     requested = data["cards"]
     ids = [row["recipient_id"] for row in requested]
     if review_group_id := data.get("review_group_id"):
-        review_slots = {row.pk for item, rows, valid in groups for members in review_partitions(item, rows, valid)
-                        if members[0].pk == review_group_id and members[0].user_id for row in members}
+        review_slots = {row.pk for group in review_groups_from_orders([order])
+                        if group["anchor"].pk == review_group_id for row in group["members"]}
         if not review_slots.issuperset(ids):
             raise ValueError("Every recipient slot must belong to the selected Review group.")
     if len(ids) != len(set(ids)):
@@ -120,6 +121,7 @@ def assign_batch(order_id, data):
         raise ValueError("A physical card may fulfil only one slot.")
     # Stable inventory lock order also covers overlapping multi-order batches.
     inventory = {card.pk: card for card in NfcCard.objects.select_for_update().filter(pk__in=inventory_ids).order_by("pk")}
+    assigned = []
     for row in requested:
         if row["recipient_id"] not in slots:
             raise ValueError("The recipient does not belong to a valid purchased item in this order.")
@@ -160,7 +162,8 @@ def assign_batch(order_id, data):
                 normalized = AdminCardWriteSerializer(data=candidate)
                 normalized.is_valid(raise_exception=True)
                 card = NfcCard.objects.create(**normalized.validated_data, status=NfcCard.Status.UNASSIGNED)
-        assign_card_to_order(order, card, recipient_id=recipient.pk)
+        assign_card_to_order(order, card, recipient_id=recipient.pk, on_assigned=assigned.append)
+    queue_card_assignment_emails(*assigned)
 
 
 class AdminCardProgrammingView(APIView):

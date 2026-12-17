@@ -42,6 +42,7 @@ EMAIL_RETRY_DELAYS_SECONDS = (2, 10)
 
 ACTIVATION_SUBJECT = "Your VR's Gateway Customer Account Is Ready!"
 CARD_READY_SUBJECT = "Your VR's Gateway Card Is Ready"
+CARD_ASSIGNMENT_SUBJECT = "Your VR's Gateway NFC Card is Ready for Activation!"
 
 
 def normalize_email(email):
@@ -119,7 +120,8 @@ def ensure_recipient_accounts(order):
     for recipient in sorted(order.recipients.all(), key=lambda r: normalize_email(r.email)):
         if recipient.repeat_source_id:
             from orders.repeat_purchases import validate_repeat_source
-            source = validate_repeat_source(recipient.repeat_source_id, order.customer.email)
+            source = validate_repeat_source(recipient.repeat_source_id, order.customer.email,
+                                            card_type=recipient.card_type or None, buyer_id=order.customer_id)
             recipient.user = source.user
             recipient.profile = source.profile
             recipient.save(update_fields=["user", "profile", "updated_at"])
@@ -528,6 +530,45 @@ def _render_card_ready(user, order):
         render_to_string("accounts/emails/card_ready.html", context),
         render_to_string("accounts/emails/card_ready.txt", context),
     )
+
+
+def queue_card_assignment_emails(*cards):
+    """Send one activation notice per recipient for the newly assigned digital cards."""
+    from common.card_products import DIGITAL_CARD_TYPES
+
+    assignments_by_user = {}
+    for card in cards:
+        if card.card_type in DIGITAL_CARD_TYPES:
+            assignments_by_user.setdefault(card.user_id, {})[card.pk] = card.assigned_on
+    for user_id, assignments in assignments_by_user.items():
+        _dispatch_after_commit(_deliver_card_assignment_email, user_id, assignments)
+
+
+def _deliver_card_assignment_email(user_id, assignments):
+    from nfc_cards.models import NfcCard
+
+    current_cards = NfcCard.objects.filter(
+        pk__in=assignments, user_id=user_id, status=NfcCard.Status.ASSIGNED,
+    ).select_related("user")
+    cards = [card for card in current_cards if card.assigned_on == assignments[card.pk]]
+    if not cards:
+        return
+    user = cards[0].user
+    if len(cards) == 1:
+        message = "Your NFC card has been successfully assigned to your account. Please visit your Customer Dashboard and activate your card."
+    else:
+        message = "Your NFC cards have been successfully assigned to your account. Please visit your Customer Dashboard and activate your cards."
+    context = {
+        "subject": CARD_ASSIGNMENT_SUBJECT,
+        "heading": CARD_ASSIGNMENT_SUBJECT,
+        "name": user.full_name or user.email,
+        "assignment_url": f"{settings.FRONTEND_URL.rstrip('/')}/my-card",
+        "assignment_message": message,
+    }
+    html = render_to_string("accounts/emails/card_ready.html", context)
+    text = render_to_string("accounts/emails/card_ready.txt", context)
+    if not send_email(normalize_email(user.email), CARD_ASSIGNMENT_SUBJECT, html, text, f"purpose=card_assignment user_id={user_id}"):
+        logger.warning("onboarding.card_assignment_email_rejected user_id=%s", user_id)
 
 
 def deliver_card_ready_email(recipient_id):

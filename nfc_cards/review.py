@@ -23,7 +23,7 @@ from profiles.models import Profile
 from .models import NfcCard
 from .serializers import NfcCardSerializer
 from .review_urls import validate_review_url
-from .review_groups import card_review_destination, review_card_is_active, review_groups, saved_review_destination
+from .review_groups import card_review_destination, review_card_is_active, review_groups, review_groups_by_anchor, saved_review_destination
 
 
 def digital_content_condition():
@@ -86,20 +86,21 @@ class GoogleReviewSettingsSerializer(serializers.Serializer):
 def _workspace(user, *, eligible, digital, group_id=None):
     cards = list(NfcCard.objects.filter(user=user, card_type="REVIEW")) if eligible else []
     profile = Profile.objects.filter(user=user).first() if eligible else None
-    groups = review_groups(user.pk) if eligible else []
+    groups = review_groups_by_anchor(review_groups(user.pk)) if eligible else {}
     # Recorded, invalid allocations must not become editable legacy destinations.
     allocated = set(OrderRecipient.objects.filter(assigned_card_id__in=[c.pk for c in cards]).values_list("assigned_card_id", flat=True))
     legacy = [card for card in cards if card.pk not in allocated]
-    choices = [{"id": str(group["anchor"].pk), "configuration": group["item"].profile_configuration,
+    choices = [{"id": str(key), "configuration": group["anchor"].profile_configuration,
                 "business_name": group["anchor"].review_business_name,
-                "order_number": group["order"].order_number, "total_cards": len(group["members"])} for group in groups]
+                "order_number": group["anchor"].order.order_number, "total_cards": len(group["members"])}
+               for key, group in groups.items()]
     if legacy or not groups:
         choices.append({"id": "legacy", "configuration": "INDIVIDUAL", "business_name": profile.google_review_business_name if profile else "",
                         "order_number": None, "total_cards": len(legacy)})
     selected = str(group_id) if group_id is not None else choices[0]["id"]
     if selected not in {choice["id"] for choice in choices}:
         raise serializers.ValidationError({"group_id": "Choose one of your Review destinations."})
-    group = next((group for group in groups if str(group["anchor"].pk) == selected), None)
+    group = groups.get(int(selected)) if selected != "legacy" else None
     if group:
         ids = {row.assigned_card_id for row in group["members"]}
         cards = [card for card in cards if card.pk in ids]
@@ -120,7 +121,7 @@ def _workspace(user, *, eligible, digital, group_id=None):
         "eligible": eligible, "digital_access": digital,
         "business_name": business_name,
         "group_id": selected, "groups": choices,
-        "configuration": group["item"].profile_configuration if group else "INDIVIDUAL",
+        "configuration": group["anchor"].profile_configuration if group else "INDIVIDUAL",
         "total_cards": len(group["members"]) if group else len(cards),
         "google_review_url": destination,
         "configured": configured,
@@ -144,8 +145,6 @@ class GoogleReviewWorkspaceView(APIView):
         serializer = GoogleReviewSettingsSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            # Serialize group edits and forbid ambiguous writes across multiple businesses.
-            list(OrderRecipient.objects.select_for_update().filter(user=request.user, card_type="REVIEW").order_by("pk"))
             selected = request.data.get("group_id")
             workspace = _workspace(request.user, eligible=eligible, digital=digital, group_id=selected)
             if selected is None and len(workspace["groups"]) > 1:
@@ -154,7 +153,7 @@ class GoogleReviewWorkspaceView(APIView):
                 target = Profile.ensure_for_user(request.user)
                 fields = (("business_name", "google_review_business_name"), ("google_review_url", "google_review_url"))
             else:
-                target = OrderRecipient.objects.get(pk=workspace["group_id"], user=request.user)
+                target = OrderRecipient.objects.select_for_update().get(pk=workspace["group_id"], user=request.user)
                 fields = (("business_name", "review_business_name"), ("google_review_url", "review_url"))
             updates = []
             for source, field in fields:

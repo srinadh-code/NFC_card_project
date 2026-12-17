@@ -6,6 +6,7 @@ to the purchaser's normal shopping cart.
 from django.utils import timezone
 from rest_framework import serializers
 
+from common.card_products import allocation_card_type, recipient_card_type
 from common.discounts import get_catalog_product, find_eligible_offer
 from customer_management.customer_cart.models import Cart, CartItem
 from customer_management.customer_cart.serializers import CardQuantityField
@@ -25,12 +26,12 @@ def selected_repeat_cart(user, selection):
     data.is_valid(raise_exception=True)
     values = data.validated_data
     try:
-        source = validate_repeat_source(values["source_id"], user.email)
+        source = validate_repeat_source(values["source_id"], user.email, buyer_id=user.pk)
     except ValueError as exc:
         raise serializers.ValidationError({"source_id": [str(exc)]})
     product = get_catalog_product(None, values["product_id"])
-    if product is None or product.card_type not in ("CUSTOM", "WOODEN"):
-        raise serializers.ValidationError({"product_id": ["Choose an available digital NFC product."]})
+    if product is None or allocation_card_type(product.card_type) != allocation_card_type(recipient_card_type(source)):
+        raise serializers.ValidationError({"product_id": ["Choose an available product matching the existing order."]})
     if values["promo_code"] and not find_eligible_offer(product.card_type, promo_code=values["promo_code"], customer=user):
         raise serializers.ValidationError({"promo_code": ["Invalid or expired promo code."]})
     if values["offer_id"]:

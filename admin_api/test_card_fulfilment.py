@@ -10,6 +10,7 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from accounts.models import User
+from accounts.onboarding import CARD_ASSIGNMENT_SUBJECT
 from common.test_utils import make_user
 from nfc_cards.fulfilment import profile_fulfilments
 from nfc_cards.models import NfcCard
@@ -17,7 +18,8 @@ from orders.models import Order, OrderItem, OrderRecipient, RecipientEmailAlloca
 from profiles.models import Profile
 
 
-@override_settings(PUBLIC_NFC_BASE_URL="https://cards.example.com", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(PUBLIC_NFC_BASE_URL="https://cards.example.com", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                   BREVO_API_KEY="", ONBOARDING_EMAIL_SYNC=True)
 class CardFulfilmentTests(APITestCase):
     def setUp(self):
         self.admin = make_user(email="admin@example.com", role=User.Role.ADMIN, is_staff=True)
@@ -77,7 +79,6 @@ class CardFulfilmentTests(APITestCase):
                 self.assertEqual(response.data["data"]["assigned"], qty)
                 self.assertEqual(len(set(order.recipients.values_list("assigned_card__user_id", flat=True))), 1)
                 self.assertEqual((User.objects.count(), Profile.objects.count(), RecipientEmailAllocation.objects.count()), before)
-                self.assertEqual(len(mail.outbox), 0)
                 self.client.force_authenticate(rows[0].user)
                 mine = self.client.get(reverse("nfc-my-card"))
                 self.assertEqual(len(mine.data["data"]), qty)
@@ -89,7 +90,11 @@ class CardFulfilmentTests(APITestCase):
         detail = self.detail(mixed)
         self.assertEqual([group["purchased"] for group in detail["groups"]], [5, 2, 1])
         self.assertEqual([group["digital_profiles"] for group in detail["groups"]], [1, 2, 0])
-        self.assertEqual(self.post(mixed).status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(mixed).status_code, 200)
+        recipients = set(mixed.recipients.filter(card_type="CUSTOM").values_list("email", flat=True))
+        self.assertCountEqual([message.to[0] for message in mail.outbox], recipients)
+        self.assertTrue(all(message.subject == CARD_ASSIGNMENT_SUBJECT for message in mail.outbox))
         self.assertEqual(self.detail(separate)["assigned"], 0)
         profile = mixed.recipients.first().profile
         stats = profile_fulfilments([profile])[profile.pk]
@@ -106,8 +111,11 @@ class CardFulfilmentTests(APITestCase):
         repeat.recipients.update(user=source.user, profile=source.profile, email=source.email, repeat_source=source)
         before = (User.objects.count(), Profile.objects.count(), RecipientEmailAllocation.objects.count())
         path = source.profile.public_url_path
-        response = self.post(repeat)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.post(repeat)
         self.assertEqual(response.status_code, 200, response.data)
+        message, = mail.outbox
+        self.assertEqual((message.to, message.subject), ([source.email], CARD_ASSIGNMENT_SUBJECT))
         source.profile.refresh_from_db()
         self.assertEqual(source.profile.public_url_path, path)
         self.assertEqual(set(original.recipients.values_list("assigned_card_id", flat=True)), previous_cards)
@@ -141,9 +149,16 @@ class CardFulfilmentTests(APITestCase):
     def test_generated_registration_retry_is_idempotent_even_after_activation(self):
         order = self.order([("SHARED", 3, "CUSTOM")])
         request_id = str(uuid.uuid4())
-        self.assertEqual(self.post(order, request_id=request_id).status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(order, request_id=request_id).status_code, 200)
+        message, = mail.outbox
+        self.assertEqual((message.to, message.subject), ([order.recipients.first().email], CARD_ASSIGNMENT_SUBJECT))
+        self.assertIn("Your NFC cards have been successfully assigned", message.body)
         NfcCard.objects.update(status="ACTIVE")
-        self.assertEqual(self.post(order, request_id=request_id).status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            self.assertEqual(self.post(order, request_id=request_id).status_code, 200)
+        self.assertEqual(callbacks, [])
+        self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(NfcCard.objects.count(), 3)
         self.assertEqual(set(NfcCard.objects.values_list("status", flat=True)), {"ACTIVE"})
         self.assertEqual(self.post(order).status_code, 400)
@@ -162,7 +177,10 @@ class CardFulfilmentTests(APITestCase):
         slots = list(order.recipients.all())
         for key in ("uid", "serial_number"):
             rows = [{"recipient_id": row.pk, "new_card": {key: "DUPLICATE" if index == 0 else "duplicate"}} for index, row in enumerate(slots)]
-            self.assertEqual(self.post(order, rows).status_code, 400)
+            with self.captureOnCommitCallbacks(execute=True) as callbacks:
+                self.assertEqual(self.post(order, rows).status_code, 400)
+            self.assertEqual(callbacks, [])
+            self.assertEqual(mail.outbox, [])
             self.assertEqual(NfcCard.objects.count(), 0)
             self.assertFalse(order.recipients.filter(assigned_card__isnull=False).exists())
 

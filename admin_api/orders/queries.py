@@ -11,6 +11,7 @@ class PurchaseConfiguration(TextChoices):
     EXISTING_PROFILE = "EXISTING_PROFILE"
     INDIVIDUAL_REVIEW = "INDIVIDUAL_REVIEW"
     SHARED_REVIEW = "SHARED_REVIEW"
+    EXISTING_REVIEW = "EXISTING_REVIEW"
     MIXED = "MIXED"
     LEGACY = "LEGACY"
 
@@ -23,6 +24,7 @@ def _item_configuration():
     return Case(
         When(card_type__in=DIGITAL_CARD_TYPES, repeat_source_id__isnull=False, then=Value(config.EXISTING_PROFILE)),
         When(card_type__in=DIGITAL_CARD_TYPES, profile_configuration="SHARED", then=Value(config.SHARED_PROFILE)),
+        When(card_type=REVIEW_CARD_TYPE, repeat_source_id__isnull=False, then=Value(config.EXISTING_REVIEW)),
         When(card_type=REVIEW_CARD_TYPE, profile_configuration="SHARED", then=Value(config.SHARED_REVIEW)),
         When(Q(profile_configuration="INDIVIDUAL") & has_recipients, then=Case(
             When(card_type__in=DIGITAL_CARD_TYPES, then=Value(config.INDIVIDUAL_PROFILE)),

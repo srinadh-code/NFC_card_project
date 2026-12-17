@@ -5,6 +5,7 @@ from django.db.models import Exists, OuterRef, Q
 from rest_framework.views import APIView
 
 from accounts.models import User
+from accounts.onboarding import queue_card_assignment_emails
 from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
@@ -174,7 +175,8 @@ class AdminOrderAssignCardView(APIView):
             return error("Card not found.", status=404)
 
         try:
-            assign_card_to_order(order, card, recipient_id=serializer.validated_data.get("recipient_id"))
+            assign_card_to_order(order, card, recipient_id=serializer.validated_data.get("recipient_id"),
+                                 on_assigned=queue_card_assignment_emails)
         except ValueError as exc:
             return error(str(exc), status=400)
 

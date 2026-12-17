@@ -1,5 +1,6 @@
 from common.card_products import CARD_TYPES, DIGITAL_CARD_TYPES, REVIEW_CARD_TYPE
 from nfc_cards.fulfilment import item_recipient_groups, review_partitions, valid_assignment
+from nfc_cards.review_groups import review_groups_from_orders
 from orders.models import OrderRecipient
 
 from .queries import PurchaseConfiguration as Configuration
@@ -77,6 +78,16 @@ def _review_targets(order):
 
 def order_navigation(orders):
     sources = _repeat_sources(orders)
+    repeat_review_targets = {}
+    for group in review_groups_from_orders([
+        order for order in orders if order.purchase_configuration == Configuration.EXISTING_REVIEW and order.review_inventory_eligible
+    ]):
+        anchor = group["anchor"]
+        repeat_review_targets.setdefault(group["order"].pk, {})[anchor.pk] = {
+            "kind": "review", "id": anchor.pk, "label": f"{anchor.review_business_name or anchor.name} · #{anchor.pk}",
+            "recipient_ids": [row.pk for row in group["members"]], "review_group_id": anchor.pk,
+            "inventory_group": f"review:{anchor.pk}",
+        }
     targets = {}
     for order in orders:
         configuration = order.purchase_configuration
@@ -86,6 +97,8 @@ def order_navigation(orders):
             targets[order.pk] = _profile_targets(order)
         elif configuration in (Configuration.INDIVIDUAL_REVIEW, Configuration.SHARED_REVIEW):
             targets[order.pk] = _review_targets(order)
+        elif configuration == Configuration.EXISTING_REVIEW:
+            targets[order.pk] = list(repeat_review_targets.get(order.pk, {}).values())
         else:
             targets[order.pk] = []
     return targets

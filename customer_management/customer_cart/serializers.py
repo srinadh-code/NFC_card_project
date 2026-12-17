@@ -57,7 +57,7 @@ class CartItemSerializer(serializers.ModelSerializer):
             return None
         from orders.repeat_purchases import repeat_contact
         source = obj.repeat_source
-        if not source.user_id or not source.profile_id:
+        if not source.user_id or (not source.profile_id and obj.card_type != "REVIEW"):
             return None
         return repeat_contact(source)
 

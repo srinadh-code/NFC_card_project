@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 
 from accounts.models import User
+from accounts.onboarding import queue_card_assignment_emails
 from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
@@ -45,7 +46,7 @@ def _assign_paid_card(card, customer, recipient_id=None):
 
     try:
         recipient = assignment_recipient(customer, card.card_type, recipient_id)
-        assign_card_to_order(recipient.order, card, recipient_id=recipient.pk)
+        assign_card_to_order(recipient.order, card, recipient_id=recipient.pk, on_assigned=queue_card_assignment_emails)
     except ValueError as exc:
         raise ValidationError({"customer_email": str(exc)}) from exc
     card.refresh_from_db()

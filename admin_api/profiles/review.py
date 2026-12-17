@@ -8,7 +8,7 @@ from common.pagination import StandardPagination
 from common.response import error, success
 from nfc_cards.fulfilment import card_details, fulfilment_orders, paid_orders, valid_assignment
 from nfc_cards.models import NfcCard
-from nfc_cards.review_groups import review_groups, saved_review_destination
+from nfc_cards.review_groups import review_groups, review_groups_by_anchor, saved_review_destination
 
 
 def group_summary(group_id, user, name, email, business, url, configuration, cards):
@@ -24,18 +24,22 @@ def group_summary(group_id, user, name, email, business, url, configuration, car
 
 
 def allocation_summary(group, *, detail=False):
-    anchor, order = group["anchor"], group["order"]
+    anchor = group["anchor"]
     assigned = [row for row in group["members"] if valid_assignment(row, NfcCard.CardType.REVIEW)]
-    pending = [row for row in group["members"] if row.assigned_card_id is None]
     purchased = len(group["members"])
     summary = group_summary(str(anchor.pk), anchor.user, anchor.name, anchor.email, anchor.review_business_name,
-                            anchor.review_url, group["item"].profile_configuration, [row.assigned_card for row in assigned])
-    summary.update(purchased=purchased, remaining=purchased - len(assigned), orders=[{
-        "id": order.pk, "order_number": order.order_number, "recipient_id": (pending or [anchor])[0].pk,
-        "assignable": bool(pending),
-    }])
+                            anchor.review_url, anchor.profile_configuration, [row.assigned_card for row in assigned])
+    orders = {}
+    for row in group["members"]:
+        entry = orders.setdefault(row.order_id, {
+            "id": row.order_id, "order_number": row.order.order_number, "recipient_id": row.pk, "assignable": False,
+            "additional_cards": row.order_id != anchor.order_id,
+        })
+        if not entry["assignable"] and row.assigned_card_id is None:
+            entry.update(recipient_id=row.pk, assignable=True)
+    summary.update(purchased=purchased, remaining=purchased - len(assigned), orders=list(orders.values()))
     if detail:
-        summary["cards"] = [card_details(row.assigned_card, order=order, recipient=row, review_anchor=anchor) for row in assigned]
+        summary["cards"] = [card_details(row.assigned_card, order=row.order, recipient=row, review_anchor=anchor) for row in assigned]
     return summary
 
 
@@ -81,7 +85,7 @@ class AdminReviewGroupListView(APIView):
 
     def get(self, request):
         search = request.query_params.get("search", "").strip().casefold().removeprefix("#")
-        groups = [allocation_summary(group) for group in review_groups()]
+        groups = [allocation_summary(group) for group in review_groups_by_anchor(review_groups()).values()]
         groups.extend(legacy_summaries())
         if search:
             groups = [group for group in groups if any(search in value.casefold() for value in (
@@ -102,6 +106,7 @@ class AdminReviewGroupDetailView(APIView):
         if group_id.startswith("legacy:"):
             group = next(legacy_summaries(int(group_id.split(":")[1]), detail=True), None)
         else:
-            allocation = next(iter(review_groups(anchor_id=int(group_id))), None)
+            anchor_id = int(group_id)
+            allocation = review_groups_by_anchor(review_groups(anchor_id=anchor_id)).get(anchor_id)
             group = allocation_summary(allocation, detail=True) if allocation else None
         return success(group) if group else error("Review group not found.", status=404)
