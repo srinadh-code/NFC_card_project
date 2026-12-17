@@ -104,7 +104,9 @@ export function mergeDetectedAddress(
     "pincode",
   ]
   return keys.reduce((result, key) => {
-    const value = detected[key]?.trim()
+    let value = detected[key]?.trim().replace(/\s+/g, " ")
+    if (key === "pincode") value = value?.match(/\b[1-9]\d{5}\b/)?.[0] ?? ""
+    if (key === "district") value = value?.replace(/\s+district$/i, "")
     if (value && !current[key].trim() && !protectedFields.has(key)) result[key] = value
     return result
   }, { ...current })

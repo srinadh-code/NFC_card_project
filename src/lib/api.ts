@@ -1126,6 +1126,8 @@ export const customerAddressApi = {
   // Re-checks a saved address against its PIN code (see customer_addresses
   // CustomerAddressVerifyView) — checkout's only source for "verified".
   verify: (id: string) => request<AddressVerification>(`/customer/addresses/${id}/verify/`, { method: "POST" }),
+  verifyPreview: (address: { city: string; district: string; state: string; pincode: string; locality: string; address_line1: string; address_line2: string; landmark: string }) =>
+    request<AddressVerification>("/customer/addresses/verify/", { method: "POST", body: address }),
 
   // Map-based entry (customer_addresses/geocoding.py, OpenStreetMap data).
   // Search: the map's autocomplete box, ranked near `near` (the map view).

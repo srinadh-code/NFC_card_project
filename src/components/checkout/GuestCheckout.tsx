@@ -43,6 +43,7 @@ import type { CurrentCoordinates } from "@/lib/checkout-location"
 import { associateRecipientProducts, recipientErrorsAfterChange, resizeRecipients, validateRecipients, validCardQuantity, type CheckoutRecipient } from "@/lib/checkout-recipients"
 import { isFresh, useCheckoutVerificationStore } from "@/store/checkout-verification-store"
 import { storeOrderSuccess } from "@/pages/public/OrderSuccess"
+import { ADDRESS_VERIFICATION_TTL } from "@/lib/address-verification"
 
 interface AddressFields {
   address_line1: string
@@ -129,6 +130,9 @@ export function GuestCheckout() {
   const [fullName, setFullName] = useState("")
   const [deliveryPhone, setDeliveryPhone] = useState("")
   const [address, setAddress] = useState<AddressFields>(EMPTY_ADDRESS)
+  const addressIdentity = JSON.stringify(address)
+  const latestAddressIdentity = useRef(addressIdentity)
+  latestAddressIdentity.current = addressIdentity
   const [detectingLocation, setDetectingLocation] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
   const [approximateLocation, setApproximateLocation] = useState<CurrentCoordinates | null>(null)
@@ -179,10 +183,30 @@ export function GuestCheckout() {
   const pinLookup = useQuery({
     queryKey: ["pincode-lookup", address.pincode],
     queryFn: () => customerAddressApi.lookupPincode(address.pincode),
-    enabled: pinOk,
+    enabled: pinOk && !detectingLocation,
     staleTime: Infinity,
     retry: false,
   })
+  const previewOptions = {
+    queryKey: ["address-preview-verification", address],
+    queryFn: () => customerAddressApi.verifyPreview(address),
+    staleTime: ADDRESS_VERIFICATION_TTL,
+    retry: false as const,
+  }
+  const addressPreview = useQuery({
+    ...previewOptions,
+    enabled: !detectingLocation && pinOk && Boolean(address.city.trim() && address.district.trim() && address.state.trim()),
+    refetchOnWindowFocus: false,
+  })
+  useEffect(() => {
+    if (addressPreview.data?.verified) {
+      setErrors((previous) => {
+        const next = { ...previous }
+        for (const field of ["pincode", "state", "district", "city", "locality"] as const) delete next[field]
+        return next
+      })
+    }
+  }, [addressPreview.data])
 
   function markDetailsChanged() {
     setCheckoutStep((step) => step === "confirmation" ? "address" : step)
@@ -389,6 +413,18 @@ export function GuestCheckout() {
       return
     }
 
+    try {
+      const verified = await queryClient.fetchQuery(previewOptions)
+      if (latestAddressIdentity.current !== addressIdentity) return
+      if (!verified.verified) {
+        setErrors(verified.errors as Errors)
+        scrollToDeliveryDetails()
+        return
+      }
+    } catch (error) {
+      setPayError(error instanceof ApiError ? error.message : "PIN verification is temporarily unavailable. Please retry.")
+      return
+    }
     setCheckoutStep("confirmation")
     const payload: GuestCheckoutInput = {
       contact: {
@@ -737,13 +773,18 @@ export function GuestCheckout() {
                 aria-invalid={!!errors.pincode}
               />
               {pinOk && pinLookup.isFetching && <p className="text-xs text-muted-foreground">Checking PIN code…</p>}
+              {addressPreview.data?.verified && !addressPreview.isFetching && <p role="status" className="text-xs text-success">Address details verified.</p>}
+              {addressPreview.data && !addressPreview.data.verified && <p className="text-xs text-destructive">{addressPreview.data.errors.pincode}</p>}
+              {addressPreview.isError && <Button type="button" variant="outline" size="sm" disabled={addressPreview.isFetching} onClick={() => void addressPreview.refetch()}>Retry address verification</Button>}
               {location && !errors.pincode && (
                 <p className="text-xs text-success">{location.state} · {location.post_offices.slice(0, 3).join(", ")}</p>
               )}
               {pinOk && pinLookup.isError && !errors.pincode && (
-                <p className="text-xs text-destructive">
+                <div><p className="text-xs text-destructive">
                   {pinLookup.error instanceof ApiError ? pinLookup.error.message : "We couldn't check this PIN code right now."}
                 </p>
+                {!(pinLookup.error instanceof ApiError && pinLookup.error.status === 400) && <Button type="button" variant="outline" size="sm" disabled={pinLookup.isFetching} onClick={() => void pinLookup.refetch()}>Retry PIN verification</Button>}
+                </div>
               )}
             </Field>
             <datalist id="g-pin-offices">{location?.post_offices.map((n) => <option key={n} value={n} />)}</datalist>

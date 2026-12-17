@@ -618,7 +618,12 @@ export function AddressFormDialog({
             />
             <div id="addr-pincode-status" aria-live="polite">
               {pincodeError ? (
-                <p className="text-sm text-destructive">{pincodeError}</p>
+                <div>
+                  <p className="text-sm text-destructive">{pincodeError}</p>
+                  {pinLookupError && !(pinQuery.error instanceof ApiError && pinQuery.error.status === 400) && (
+                    <Button type="button" variant="outline" size="sm" disabled={pinChecking} onClick={() => void pinQuery.refetch()}>Retry PIN verification</Button>
+                  )}
+                </div>
               ) : pinChecking ? (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" /> Verifying PIN code…
