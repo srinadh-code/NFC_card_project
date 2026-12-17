@@ -172,18 +172,20 @@ test("dashboard keeps two orders, five cards, paid totals, and links to My Order
   }
 })
 
-test("My Orders still renders two independent cards with their existing tracking and cancellation actions", () => {
+test("both dashboards keep tracking and details on My Orders while hiding cancellation", () => {
   const client = queryClient()
   try {
-    client.setQueryData(customerOrderKeys.page("73"), history(firstOrder(), secondOrder()))
-    const html = render(Orders, client)
-    assert.ok(html.includes("NXTRK382130"))
-    assert.ok(html.includes("NXTRK941666"))
-    assert.ok(html.includes("Qty: 3"))
-    assert.ok(html.includes("Qty: 2"))
-    assert.equal((html.match(/Track Order</g) ?? []).length, 2)
-    assert.equal((html.match(/View Details</g) ?? []).length, 2)
-    assert.equal((html.match(/Cancel Order</g) ?? []).length, 2)
+    client.setQueryData(customerOrderKeys.page("73"), history(firstOrder(), { ...secondOrder(), status: "SHIPPED" }))
+    for (const path of ["/purchaser/orders", "/orders"]) {
+      const html = render(Orders, client, path)
+      assert.ok(html.includes("NXTRK382130"))
+      assert.ok(html.includes("NXTRK941666"))
+      assert.ok(html.includes("Qty: 3"))
+      assert.ok(html.includes("Qty: 2"))
+      assert.equal((html.match(/Track Order</g) ?? []).length, 2)
+      assert.equal((html.match(/View Details</g) ?? []).length, 2)
+      assert.doesNotMatch(html, /Cancel Order|Unable to cancel this order/)
+    }
   } finally {
     client.clear()
   }

@@ -11,6 +11,7 @@ const titles: Record<PurchaseConfiguration, string> = {
   EXISTING_PROFILE: "View original order",
   INDIVIDUAL_REVIEW: "View Google Review Card",
   SHARED_REVIEW: "View shared review group",
+  EXISTING_REVIEW: "View original review group",
   MIXED: "View order configuration breakdown",
   LEGACY: "Configuration details were not recorded for this order",
 }

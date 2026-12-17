@@ -33,6 +33,28 @@ export default function FloatingContactActions({ context }: { context: SupportCo
 
   useEffect(() => {
     if (!whatsappHref && !callingHref) return
+    if (context === "public") {
+      const rail = ref.current
+      const viewport = window.visualViewport
+      if (!rail || !viewport) return
+
+      // Fixed positioning uses the layout viewport, which can be larger than the visible area.
+      const updateInsets = () => {
+        const { clientHeight, clientWidth } = document.documentElement
+        rail.style.setProperty("--support-viewport-bottom", `${clientHeight - viewport.offsetTop - viewport.height}px`)
+        rail.style.setProperty("--support-viewport-right", `${clientWidth - viewport.offsetLeft - viewport.width}px`)
+      }
+      updateInsets()
+      viewport.addEventListener("resize", updateInsets)
+      viewport.addEventListener("scroll", updateInsets)
+      return () => {
+        viewport.removeEventListener("resize", updateInsets)
+        viewport.removeEventListener("scroll", updateInsets)
+        rail.style.removeProperty("--support-viewport-bottom")
+        rail.style.removeProperty("--support-viewport-right")
+      }
+    }
+
     let frame = 0
     const measure = () => {
       frame = 0
@@ -78,12 +100,17 @@ export default function FloatingContactActions({ context }: { context: SupportCo
       window.visualViewport?.removeEventListener("resize", schedule)
       window.visualViewport?.removeEventListener("scroll", schedule)
     }
-  }, [whatsappHref, callingHref])
+  }, [context, whatsappHref, callingHref])
 
   if (!whatsappHref && !callingHref) return null
 
   return (
-    <aside ref={ref} className="floating-contact-actions" aria-label="Contact support" style={{ bottom: `calc(var(--support-inset) + var(--support-safe-bottom) + ${lift}px)` }}>
+    <aside
+      ref={ref}
+      className="floating-contact-actions"
+      aria-label="Contact support"
+      style={context === "public" ? undefined : { bottom: `calc(var(--support-inset) + var(--support-safe-bottom) + ${lift}px)` }}
+    >
       {whatsappHref && (
         <div className="support-action-group">
           <a className="support-action support-whatsapp" href={whatsappHref} onClick={event => void openSupport(event, "whatsapp")} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp" title="Chat on WhatsApp">

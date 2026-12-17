@@ -1205,7 +1205,7 @@ export interface AddressVerification {
 
 export interface ApiCartItem {
   repeat_source_id?: number | null
-  repeat_recipient?: { full_name: string; email: string; phone: string; profile_id: number; profile_name: string; previous_order: string } | null
+  repeat_recipient?: { full_name: string; email: string; phone: string; profile_id?: number; review_group_id?: number; profile_name: string; previous_order: string } | null
   id: number
   profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
@@ -1486,12 +1486,20 @@ export interface AdminCardPage {
 }
 
 export type InventoryConfiguration = NonNullable<NfcCard["configuration"]>
+export type InventoryConfigurationFilter = InventoryConfiguration | "REVIEW" | "All"
 export const INVENTORY_CONFIGURATION_LABELS: Record<InventoryConfiguration, string> = {
-  INDIVIDUAL: "Individual Profile", SHARED: "Shared Business", EXISTING: "Existing Profile Purchase",
+  INDIVIDUAL: "Individual Profile", SHARED: "Shared Profile", EXISTING: "Existing Profile / Additional Cards",
   REVIEW_INDIVIDUAL: "Individual Review", REVIEW_SHARED: "Shared Business Review",
-  UNASSIGNED: "Unassigned Inventory", NOT_APPLICABLE: "Not Applicable", LEGACY: "Unknown / Legacy",
+  UNASSIGNED: "Unassigned Inventory", NOT_APPLICABLE: "Not Applicable", LEGACY: "Legacy",
 }
-export interface InventorySummary { total: number; shared: number; individual: number }
+export interface InventorySummary {
+  total: number
+  individual: number
+  shared: number
+  existing: number
+  review: number
+  unassigned: number
+}
 export interface InventoryProfileGroup {
   key: string
   profile_id: number | null
@@ -1508,7 +1516,7 @@ export interface InventoryProfileGroup {
 export interface InventoryFilters {
   search?: string
   status?: NfcCard["status"] | "All"
-  configuration?: InventoryConfiguration | "All"
+  configuration?: InventoryConfigurationFilter
   groupKey?: string
 }
 export interface AdminInventoryGroupPage {
@@ -1520,7 +1528,8 @@ function inventoryFilterParams(params: InventoryFilters) {
   const qs = new URLSearchParams()
   if (params.search) qs.set("search", params.search)
   if (params.status && params.status !== "All") qs.set("status", CARD_STATUS_REVERSE_MAP[params.status])
-  if (params.configuration && params.configuration !== "All") qs.set("configuration", params.configuration)
+  if (params.configuration === "REVIEW") qs.set("card_type", "REVIEW")
+  else if (params.configuration && params.configuration !== "All") qs.set("configuration", params.configuration)
   if (params.groupKey) qs.set("group_key", params.groupKey)
   return qs
 }
@@ -1608,7 +1617,7 @@ export interface AdminReviewGroup {
   remaining: number | null
   programmed: number
   active: number
-  orders: { id: number; order_number: string; recipient_id: number | null; assignable: boolean }[]
+  orders: { id: number; order_number: string; recipient_id: number | null; assignable: boolean; additional_cards?: boolean }[]
 }
 
 export const adminReviewGroupApi = {
@@ -1621,8 +1630,9 @@ export const adminReviewGroupApi = {
 }
 
 export const purchaseConfigurationLabel = (value: string | undefined, cardType?: string, repeatSourceId?: number | null) =>
-  repeatSourceId ? "Existing Profile / Additional Cards" : cardType?.toUpperCase() === "REVIEW"
-    ? value === "SHARED" ? "Shared Business Review" : "Individual Review Cards"
+  cardType?.toUpperCase() === "REVIEW"
+    ? repeatSourceId || value === "EXISTING" ? "Existing Review Group / Additional Cards" : value === "SHARED" ? "Shared Business Review" : "Individual Review Cards"
+    : repeatSourceId ? "Existing Profile / Additional Cards"
     : value === "SHARED" ? "Shared Business Profile" : "Individual Profiles"
 
 export const fulfilmentConfiguration = (value: string, cardType?: string) => cardType?.toUpperCase() === "REVIEW" ? value === "LEGACY" ? "Legacy Review" : purchaseConfigurationLabel(value, cardType) : ({
@@ -3098,9 +3108,6 @@ export const ordersApi = {
   list: (page = 1) => requestPaginated<ApiOrder>(`/customer/orders/?page=${page}&page_size=100`),
   create: (payload: CreateOrderPayload) => request<ApiOrder>("/customer/orders/", { method: "POST", body: payload }),
   getById: (id: number | string) => request<ApiOrder>(`/customer/orders/${id}/`),
-  // Only Pending/Processing orders — the backend enforces this and returns
-  // the reason (e.g. already shipped) as the error message otherwise.
-  cancel: (id: number | string) => request<ApiOrder>(`/customer/orders/${id}/cancel/`, { method: "POST" }),
 
   // `orderQuery` accepts either a bare id ("13") or the "ORD000013" format
   // shown on the payment-success page — the backend strips non-digits
@@ -3496,14 +3503,19 @@ export const adminOnboardingApi = {
 
 
 export interface RepeatTarget {
-  source_id: number; profile_id: number; profile_name: string; full_name: string;
-  configuration: string; product_id: string; product_name: string; existing_cards: number;
+  source_id: number; profile_id?: number; profile_name: string; full_name: string;
+  configuration: string; purchase_configuration?: string; product_id: string; product_name: string; existing_cards: number;
+}
+export interface RepeatReviewTarget extends RepeatTarget {
+  review_group_id: number; business_name: string; recipient_email: string; destination: string | null;
+  original_order_number: string; purchased_cards: number;
 }
 export interface ExistingProfilePurchase {
   source_id: number; product_id: string; qty: number; promo_code?: string; offer_id?: number | null
 }
 export interface RepeatOrder {
-  id: number; order_number: string; date: string; status: string; quantity: number; profiles: RepeatTarget[];
+  id: number; order_number: string; date: string; status: string; quantity: number;
+  profile_quantity?: number; review_quantity?: number; profiles: RepeatTarget[]; review_groups: RepeatReviewTarget[];
 }
 export interface RepeatConsent { source_id: number; order_number: string; purchaser_name: string; approved: boolean }
 export const repeatPurchaseApi = {

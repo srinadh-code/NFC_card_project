@@ -17,14 +17,23 @@ function groupTone(profileId: string | number) {
     : "bg-blue-50/80 hover:bg-blue-100/60 dark:bg-blue-500/10 dark:hover:bg-blue-500/15"
 }
 
-export function InventoryCardTable({ cards, groups = [], renderRow, highlightShared = false, fetching = false }: {
-  cards: NfcCard[]; groups?: InventoryProfileGroup[]; renderRow: RowRenderer; highlightShared?: boolean; fetching?: boolean
+function groupHeading(name: string, key: string, profileId: string | number | null | undefined, total: number) {
+  const reference = profileId != null ? `Profile #${profileId}` : key.startsWith("review:") ? `Review group #${key.slice("review:".length)}` : null
+  const count = `${total} ${reference ? "Linked " : ""}${total === 1 ? "Card" : "Cards"}`
+  return reference ? `${name} · ${reference} · ${count}` : `${name} · ${count}`
+}
+
+export function InventoryCardTable({ cards, groups = [], renderRow, highlightGroups = false, filtered = false, fetching = false }: {
+  cards: NfcCard[]; groups?: InventoryProfileGroup[]; renderRow: RowRenderer; highlightGroups?: boolean; filtered?: boolean; fetching?: boolean
 }) {
   const summaries = new Map(groups.map((group) => [group.key, group]))
-  const shared = new Map<string, NfcCard[]>()
-  if (highlightShared) for (const card of cards) {
-    if ((card.configuration === "SHARED" && card.profileId || card.configuration === "REVIEW_SHARED") && card.groupKey) {
-      shared.set(card.groupKey, [...(shared.get(card.groupKey) ?? []), card])
+  const membersByGroup = new Map<string, NfcCard[]>()
+  if (highlightGroups) for (const card of cards) {
+    const key = card.groupKey
+    if (key && (key.startsWith("profile:") || key.startsWith("review:"))) {
+      const members = membersByGroup.get(key)
+      if (members) members.push(card)
+      else membersByGroup.set(key, [card])
     }
   }
   const rendered = new Set<string>()
@@ -32,22 +41,25 @@ export function InventoryCardTable({ cards, groups = [], renderRow, highlightSha
     <TableHeader><TableRow>{["Card ID", "Card UID", "Type", "Customer", "Customer Email", "Configuration", "Profile ID", "Status", "Activated On", "Actions"].map((heading) => <TableHead key={heading} className={heading === "Actions" ? "text-right" : undefined}>{heading}</TableHead>)}</TableRow></TableHeader>
     <TableBody className={fetching ? "opacity-60" : undefined}>
       {cards.map((card) => {
-        const members = card.groupKey && shared.get(card.groupKey)
-        if (!members) return renderRow(card)
-        if (rendered.has(card.groupKey!)) return null
-        rendered.add(card.groupKey!)
-        const group = summaries.get(card.groupKey!)
-        const fullShared = group?.configuration_counts[card.configuration === "REVIEW_SHARED" ? "REVIEW_SHARED" : "SHARED"]
-        const matchingShared = group?.matching_configuration_counts[card.configuration === "REVIEW_SHARED" ? "REVIEW_SHARED" : "SHARED"]
-        const complete = fullShared === members.length && matchingShared === fullShared && group?.total_cards === fullShared
-        return <Fragment key={card.groupKey}>
-          <TableRow className={groupTone(card.profileId ?? card.groupKey!.split(":")[1])}><TableCell colSpan={10} className="p-4">
+        const key = card.groupKey
+        const members = key ? membersByGroup.get(key) : undefined
+        if (!key || !members) return renderRow(card)
+        const group = summaries.get(key)
+        const total = group?.total_cards ?? members.length
+        const isProfile = key.startsWith("profile:")
+        const sharedConfiguration = isProfile ? "SHARED" : "REVIEW_SHARED"
+        if (!(isProfile && total > 1) && !members.some((member) => member.configuration === sharedConfiguration)) return renderRow(card)
+        if (rendered.has(key)) return null
+        rendered.add(key)
+        const tone = groupTone(card.profileId ?? key.split(":")[1])
+        return <Fragment key={key}>
+          <TableRow className={tone}><TableCell colSpan={10} className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-primary">
-              <span className="inline-flex items-center gap-2 font-semibold"><Users className="size-4" />{group?.customer_name || card.customerName || "Profile owner"}</span>
-              <span className="text-xs sm:text-sm">{complete ? `${fullShared} ${fullShared === 1 ? "Card" : "Cards"}` : `${members.length} shown · ${matchingShared ?? "—"} matching of ${fullShared ?? "—"} shared cards · ${group?.total_cards ?? "—"} linked total`} · {card.configuration === "REVIEW_SHARED" ? `Review group #${card.groupKey!.split(":")[1]}` : `Profile #${card.profileId}`}</span>
+              <span className="inline-flex items-center gap-2 font-semibold"><Users className="size-4 shrink-0" />{groupHeading(group?.customer_name || card.customerName || "Profile owner", key, group?.profile_id ?? card.profileId, total)}</span>
+              {filtered && group && <span className="text-xs sm:text-sm">{group.matching_cards} matching</span>}
             </div>
           </TableCell></TableRow>
-          {members.map((member) => renderRow(member, groupTone(card.profileId ?? card.groupKey!.split(":")[1])))}
+          {members.map((member) => renderRow(member, tone))}
         </Fragment>
       })}
       {!cards.length && <TableRow><TableCell colSpan={10} className="py-10 text-center text-muted-foreground">No cards found.</TableCell></TableRow>}
@@ -55,8 +67,8 @@ export function InventoryCardTable({ cards, groups = [], renderRow, highlightSha
   </Table></div>
 }
 
-export function ProfileInventoryGroup({ group, filters, expanded, onToggle, renderRow }: {
-  group: InventoryProfileGroup; filters: InventoryFilters; expanded: boolean; onToggle: () => void; renderRow: RowRenderer
+export function ProfileInventoryGroup({ group, filters, filtered, expanded, onToggle, renderRow }: {
+  group: InventoryProfileGroup; filters: InventoryFilters; filtered: boolean; expanded: boolean; onToggle: () => void; renderRow: RowRenderer
 }) {
   const [page, setPage] = useState(1)
   const currentPage = Math.min(page, Math.max(1, Math.ceil(group.matching_cards / 10)))
@@ -71,8 +83,8 @@ export function ProfileInventoryGroup({ group, filters, expanded, onToggle, rend
   return <section className="overflow-hidden rounded-2xl border">
     <button type="button" aria-expanded={expanded} aria-controls={`inventory-${group.key}`} onClick={onToggle} className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-4 text-left transition-colors sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] ${(group.profile_id != null && group.configuration_counts.SHARED || group.configuration_counts.REVIEW_SHARED) ? groupTone(group.profile_id ?? group.key.split(":")[1]) : "bg-muted/30 hover:bg-muted/50"}`}>
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-5" /></span>
-      <span className="min-w-0 flex-1"><span className="block font-semibold">{title}</span><span className="block text-xs text-muted-foreground">{group.profile_id != null ? `Profile #${group.profile_id} · ` : ""}{configurations}</span>{group.customer_email && <span className="block break-all text-xs text-muted-foreground">{group.customer_email}</span>}</span>
-      <span className="col-start-2 row-start-2 text-left sm:col-start-3 sm:row-start-1 sm:text-right"><span className="block text-sm font-semibold">{group.matching_cards === group.total_cards ? `${group.total_cards} ${group.total_cards === 1 ? "Card" : "Cards"}` : `${group.matching_cards} matching of ${group.total_cards} linked cards`}</span><span className="mt-1 block text-xs text-muted-foreground">{Object.entries(group.matching_status_counts).map(([status, count]) => `${count} ${status.toLowerCase().replace(/^./, (value) => value.toUpperCase())}`).join(" · ")}</span></span>
+      <span className="min-w-0 flex-1"><span className="block font-semibold">{groupHeading(title, group.key, group.profile_id, group.total_cards)}</span><span className="block text-xs text-muted-foreground">{configurations}</span>{group.customer_email && <span className="block break-all text-xs text-muted-foreground">{group.customer_email}</span>}</span>
+      <span className="col-start-2 row-start-2 text-left sm:col-start-3 sm:row-start-1 sm:text-right">{filtered && <span className="block text-sm font-semibold">{group.matching_cards} matching</span>}<span className="mt-1 block text-xs text-muted-foreground">{Object.entries(group.matching_status_counts).map(([status, count]) => `${count} ${status.toLowerCase().replace(/^./, (value) => value.toUpperCase())}`).join(" · ")}</span></span>
       {expanded ? <ChevronDown className="col-start-3 row-start-1 size-4 sm:col-start-4" /> : <ChevronRight className="col-start-3 row-start-1 size-4 sm:col-start-4" />}
     </button>
     {expanded && <div id={`inventory-${group.key}`} className="space-y-3 border-t p-3">
