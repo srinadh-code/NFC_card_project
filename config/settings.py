@@ -15,6 +15,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / ".env")
 
+# Alternate providers must return the same India Post JSON schema over HTTPS.
+PINCODE_API_URL = os.environ.get("PINCODE_API_URL", "https://api.postalpincode.in/pincode/{pincode}")
+PINCODE_FALLBACK_API_URL = os.environ.get("PINCODE_FALLBACK_API_URL", "")
+# Independent directory mirror, grouped by the first two PIN digits.
+PINCODE_DIRECTORY_URL = os.environ.get("PINCODE_DIRECTORY_URL", "https://indiapost.org/data/pincodes/by-prefix/{prefix}.json")
+
 
 def env_bool(name, default=False):
     value = os.environ.get(name)

@@ -43,6 +43,7 @@ from difflib import SequenceMatcher
 from urllib.parse import quote
 
 import requests
+from django.conf import settings
 from django.core.cache import cache
 
 from .districts import LEGACY_DISTRICT_SUCCESSORS
@@ -59,6 +60,7 @@ FOUND_CACHE_SECONDS = 60 * 60 * 24 * 30
 NOT_FOUND_CACHE_SECONDS = 60 * 60 * 24
 CACHE_KEY = "pincode-lookup:v1:{pincode}"
 POST_OFFICE_CACHE_KEY = "postoffice-lookup:v1:{name}"
+_lookup_locks = [RLock() for _ in range(64)]
 
 # Indian PIN codes never start with 0 (first digit is the postal region, 1-9).
 PINCODE_RE = re.compile(r"^[1-9]\d{5}$")
@@ -305,19 +307,35 @@ def _display_state(raw_state, districts):
 
 
 def _get_json(url, label):
-    try:
-        response = requests.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        return response.json()[0]
-    except (requests.RequestException, ValueError, IndexError, KeyError, TypeError) as exc:
-        logger.warning("India Post lookup failed operation=%s error=%s", label, type(exc).__name__)
-        raise PincodeServiceUnavailable from exc
+    for attempt in range(2):
+        try:
+            response = requests.get(url, headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT_SECONDS)
+            response.raise_for_status()
+            data = response.json()
+            if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+                raise ValueError("Malformed postal directory response")
+            return data[0]
+        except (requests.RequestException, ValueError, IndexError, KeyError, TypeError) as exc:
+            logger.warning("India Post lookup failed operation=%s error=%s attempt=%s", label, type(exc).__name__, attempt + 1)
+            # Certificate failures and permanent HTTP errors cannot improve on retry.
+            if isinstance(exc, requests.exceptions.SSLError) or (
+                isinstance(exc, requests.HTTPError) and exc.response is not None
+                and exc.response.status_code < 500 and exc.response.status_code != 429
+            ) or attempt == 1:
+                raise PincodeServiceUnavailable from exc
 
 
 def _post_offices_from(record, label):
     status = str(record.get("Status", "")).lower()
     if status == "success":
-        return record.get("PostOffice") or []
+        offices = record.get("PostOffice")
+        if not isinstance(offices, list) or not offices or not all(
+            isinstance(o, dict) and all(isinstance(o.get(k), str) and o[k].strip()
+                                       for k in ("Name", "State", "District", "Pincode"))
+            for o in offices
+        ):
+            raise PincodeServiceUnavailable
+        return offices
     if status == "error" and not record.get("PostOffice"):
         # The API's answer for something that isn't in the directory.
         return []
@@ -325,10 +343,55 @@ def _post_offices_from(record, label):
     raise PincodeServiceUnavailable
 
 
+def _fetch_directory_mirror(pincode):
+    template = getattr(settings, "PINCODE_DIRECTORY_URL", "")
+    if not template.startswith("https://"):
+        raise PincodeServiceUnavailable
+    prefix = pincode[:2]
+    key = "pincode-directory:v1:" + hashlib.sha256(template.encode()).hexdigest() + ":" + prefix
+    rows = cache.get(key)
+    if rows is None:
+        try:
+            response = requests.get(template.format(prefix=prefix), headers=REQUEST_HEADERS, timeout=REQUEST_TIMEOUT_SECONDS)
+            response.raise_for_status()
+            rows = response.json()
+            if not isinstance(rows, list) or not rows or not all(
+                isinstance(row, list) and len(row) == 6
+                and all(isinstance(row[i], str) and row[i].strip() for i in (0, 1, 4, 5))
+                and is_valid_pincode_format(row[1]) and row[1].startswith(prefix)
+                for row in rows
+            ):
+                raise ValueError("Malformed postal directory mirror")
+        except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+            raise PincodeServiceUnavailable from exc
+        cache.set(key, rows, FOUND_CACHE_SECONDS)
+    return [
+        {"Name": re.sub(r"\s+[BHS]\.O\.?$", "", row[0], flags=re.I),
+         "Pincode": row[1], "District": row[4], "State": row[5]}
+        for row in rows if row[1] == pincode
+    ]
+
+
 def _fetch_from_india_post(pincode):
     """Raw post-office list for a PIN ([] when it doesn't exist). Raises
     PincodeServiceUnavailable on any network/format problem."""
-    return _post_offices_from(_get_json(API_URL.format(pincode=pincode), "pincode"), "pincode")
+    urls = [getattr(settings, "PINCODE_API_URL", API_URL)]
+    fallback = getattr(settings, "PINCODE_FALLBACK_API_URL", "")
+    if fallback and fallback not in urls:
+        urls.append(fallback)
+    for index, template in enumerate(urls):
+        try:
+            if not template.startswith("https://"):
+                raise PincodeServiceUnavailable
+            offices = _post_offices_from(_get_json(template.format(pincode=pincode), "pincode"), "pincode")
+            if any(o["Pincode"].strip() != pincode for o in offices):
+                raise PincodeServiceUnavailable
+            return offices
+        except PincodeServiceUnavailable:
+            if index == len(urls) - 1:
+                if getattr(settings, "PINCODE_DIRECTORY_URL", ""):
+                    return _fetch_directory_mirror(pincode)
+                raise
 
 
 def _fetch_post_offices_by_name(name):
@@ -342,10 +405,11 @@ def lookup_pincode(pincode):
     doesn't exist. Caller is responsible for the format check
     (is_valid_pincode_format). Raises PincodeServiceUnavailable."""
     key = CACHE_KEY.format(pincode=pincode)
-    offices = cache.get(key)
-    if offices is None:
-        offices = _fetch_from_india_post(pincode)
-        cache.set(key, offices, FOUND_CACHE_SECONDS if offices else NOT_FOUND_CACHE_SECONDS)
+    with _lookup_locks[int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % len(_lookup_locks)]:
+        offices = cache.get(key)
+        if offices is None:
+            offices = _fetch_from_india_post(pincode)
+            cache.set(key, offices, FOUND_CACHE_SECONDS if offices else NOT_FOUND_CACHE_SECONDS)
     if not offices:
         return None
 
