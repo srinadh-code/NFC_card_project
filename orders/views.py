@@ -47,30 +47,84 @@ class RepeatPurchaseOrdersView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from common.card_products import DIGITAL_CARD_TYPES, REVIEW_CARD_TYPE, recipient_card_type
+        from nfc_cards.fulfilment import item_recipient_groups, valid_assignment
+        from nfc_cards.review_groups import review_groups, saved_review_destination
         from .repeat_purchases import validate_repeat_source, repeat_contact
+
         result = {}
-        rows = OrderRecipient.objects.filter(order__customer=request.user, profile__isnull=False).select_related("order", "profile", "user").order_by("-order_id", "pk")
+
+        def order_entry(order):
+            if order.pk not in result:
+                items = list(order.items.all())
+                result[order.pk] = {
+                    "id": order.pk, "order_number": order.order_number, "date": order.placed_at, "status": order.status,
+                    "quantity": sum(item.qty for item in items),
+                    "profile_quantity": sum(item.qty for item in items if item.card_type in DIGITAL_CARD_TYPES),
+                    "review_quantity": sum(item.qty for item in items if item.card_type == REVIEW_CARD_TYPE),
+                    "profiles": [], "review_groups": [],
+                }
+            return result[order.pk]
+
+        digital_products = {}
+        rows = OrderRecipient.objects.filter(order__customer=request.user, profile__isnull=False).exclude(
+            card_type="REVIEW",
+        ).select_related("order", "profile", "user").order_by("-order_id", "pk")
         for row in rows:
+            if recipient_card_type(row) not in DIGITAL_CARD_TYPES:
+                continue
             try:
-                source = validate_repeat_source(row.pk, request.user.email)
+                source = validate_repeat_source(row.pk, request.user.email, buyer_id=request.user.pk)
             except ValueError:
                 continue
-            group = result.setdefault(source.order_id, {
-                "id": source.order_id, "order_number": source.order.order_number,
-                "date": source.order.placed_at, "status": source.order.status,
-                "quantity": sum(source.order.items.values_list("qty", flat=True)), "profiles": [],
-            })
+            group = order_entry(source.order)
             if any(p["profile_id"] == source.profile_id for p in group["profiles"]):
                 continue
-            product = source.order.items.filter(card_type=source.card_type).first()
+            if source.order_id not in digital_products:
+                digital_products[source.order_id] = {row.pk: item for item, members, valid in item_recipient_groups(source.order)
+                                                    if valid for row in members}
+            product = digital_products[source.order_id].get(source.pk)
+            if product is None:
+                product = source.order.items.filter(card_type=recipient_card_type(source)).first()
             contact = repeat_contact(source)
             group["profiles"].append({"source_id": source.pk, "profile_id": source.profile_id,
-                "full_name": source.name, "profile_name": contact["profile_name"],
+                "full_name": source.name.strip() or source.user.full_name or "Profile recipient", "profile_name": contact["profile_name"],
                 "configuration": source.profile_configuration,
-                "product_id": product.product_id if product else "", "product_name": product.name if product else "Digital NFC Card",
+                "purchase_configuration": "EXISTING" if source.repeat_source_id else source.profile_configuration,
+                "product_id": product.product_id if product else "", "product_name": (product.name if product else "") or "Digital NFC Card",
                 "existing_cards": source.user.nfc_cards.filter(card_type__in=("CUSTOM", "WOODEN")).count()})
+
+        review_orders = Order.objects.filter(customer=request.user)
+        groups = review_groups(order_ids=review_orders.values("pk"))
+        assigned_counts, purchased_counts = {}, {}
+        for group in groups:
+            anchor = group["anchor"]
+            assigned_counts[anchor.pk] = assigned_counts.get(anchor.pk, 0) + sum(
+                valid_assignment(row, REVIEW_CARD_TYPE) for row in group["members"]
+            )
+            purchased_counts[anchor.pk] = purchased_counts.get(anchor.pk, 0) + len(group["members"])
+        for group in groups:
+            anchor, item = group["anchor"], group["item"]
+            if not anchor.user.is_active or anchor.user.role != User.Role.CUSTOMER:
+                continue
+            targets = order_entry(group["order"])["review_groups"]
+            if any(target["review_group_id"] == anchor.pk for target in targets):
+                continue
+            recipient_name = anchor.name.strip() or anchor.user.full_name or "Review recipient"
+            business_name = anchor.review_business_name.strip()
+            targets.append({
+                "source_id": anchor.pk, "review_group_id": anchor.pk, "full_name": recipient_name,
+                "profile_name": business_name or recipient_name, "business_name": business_name,
+                "recipient_email": anchor.user.email, "destination": saved_review_destination(anchor.review_url),
+                "original_order_number": anchor.order.order_number,
+                "configuration": anchor.profile_configuration,
+                "purchase_configuration": "EXISTING" if item.repeat_source_id else anchor.profile_configuration,
+                "product_id": item.product_id, "product_name": item.name.strip() or "Google Review Card",
+                "existing_cards": assigned_counts[anchor.pk], "purchased_cards": purchased_counts[anchor.pk],
+            })
+
         paginator = StandardPagination()
-        page = paginator.paginate_queryset(list(result.values()), request)
+        page = paginator.paginate_queryset(sorted(result.values(), key=lambda order: order["id"], reverse=True), request)
         return paginator.get_paginated_response(page)
 
 

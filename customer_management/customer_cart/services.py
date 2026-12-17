@@ -41,11 +41,9 @@ def add_item(user, data):
     if repeat_source_id:
         from orders.repeat_purchases import validate_repeat_source
         try:
-            validate_repeat_source(repeat_source_id, user.email)
+            validate_repeat_source(repeat_source_id, user.email, card_type=product.card_type, buyer_id=user.pk)
         except ValueError as exc:
             raise ValidationError({"repeat_source_id": [str(exc)]})
-        if product.card_type not in ("CUSTOM", "WOODEN"):
-            raise ValidationError({"product_id": ["Choose an available digital NFC product."]})
     mode = "SHARED" if repeat_source_id else data.get("profile_configuration", "INDIVIDUAL")
     if mode not in ("INDIVIDUAL", "SHARED") or (mode == "SHARED" and product.card_type not in ("CUSTOM", "WOODEN", "REVIEW")):
         raise ValidationError({"profile_configuration": ["Invalid profile configuration for this product."]})

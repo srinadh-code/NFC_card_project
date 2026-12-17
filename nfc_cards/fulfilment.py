@@ -96,7 +96,7 @@ def card_details(card, *, order, recipient=None, review_anchor=None):
         unavailable = review_card_unavailable(card, saved_review_destination(url))
         details.update(
             review_group=group_id,
-            configuration=recipient.profile_configuration if review_anchor else "LEGACY",
+            configuration=("EXISTING" if recipient.repeat_source_id else review_anchor.profile_configuration) if review_anchor else "LEGACY",
             business_name=business,
             review_unavailable=unavailable,
             can_confirm_programming=bool(order and not unavailable and details["programming_url"]),
@@ -105,16 +105,19 @@ def card_details(card, *, order, recipient=None, review_anchor=None):
 
 
 def order_fulfilment(order, *, review_group_id=None, eligible=True):
+    from .review_groups import review_groups_from_orders
+
     groups = []
     item_groups = item_recipient_groups(order)
     legacy = not list(order.recipients.all()) and len(item_groups) == 1 and item_groups[0][0].qty == 1
+    review_anchors = {
+        row.pk: group["anchor"]
+        for group in review_groups_from_orders([order] if eligible else [])
+        for row in group["members"]
+    }
     for item, rows, valid in item_groups:
-        review_anchors = {
-            row.pk: members[0]
-            for members in review_partitions(item, rows, valid and eligible)
-            if members[0].user_id
-            for row in members
-        }
+        if item.card_type == "REVIEW" and item.repeat_source_id:
+            valid = valid and all(row.pk in review_anchors for row in rows)
         if review_group_id is not None:
             rows = [row for row in rows if row.pk in review_anchors and review_anchors[row.pk].pk == review_group_id]
             if not rows:

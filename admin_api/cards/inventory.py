@@ -32,7 +32,7 @@ def with_card_configuration(cards):
         for group in review_groups(order_ids=review_slots.order_by().values("order_id")):
             ids = [row.assigned_card_id for row in group["members"] if row.assigned_card_id and row.assigned_card.user_id == row.user_id]
             if ids:
-                review_cards.append((group["anchor"].pk, group["item"].profile_configuration, ids))
+                review_cards.append((group["anchor"].pk, group["anchor"].profile_configuration, ids))
     slot = _configuration_slot()
     return cards.annotate(
         _review_group_id=Case(*[When(pk__in=ids, then=Value(anchor)) for anchor, mode, ids in review_cards], default=None, output_field=IntegerField()),
@@ -74,8 +74,12 @@ def inventory_queryset():
 
 def inventory_summary(queryset):
     return queryset.aggregate(
-        total=Count("pk"), shared=Count("pk", filter=Q(configuration="SHARED")),
+        total=Count("pk"),
         individual=Count("pk", filter=Q(configuration="INDIVIDUAL")),
+        shared=Count("pk", filter=Q(configuration="SHARED")),
+        existing=Count("pk", filter=Q(configuration="EXISTING")),
+        review=Count("pk", filter=Q(card_type=NfcCard.CardType.REVIEW)),
+        unassigned=Count("pk", filter=Q(configuration="UNASSIGNED")),
     )
 
 

@@ -1,8 +1,11 @@
+from django.core import mail
+from django.db import transaction
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from accounts.models import User
+from accounts.onboarding import CARD_ASSIGNMENT_SUBJECT
 from common.test_utils import make_user
 from nfc_cards.models import NfcCard
 from orders.models import Order, OrderItem, OrderRecipient, Transaction
@@ -10,7 +13,7 @@ from profiles.models import Profile
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"], BREVO_API_KEY="",
-                   EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+                   EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", ONBOARDING_EMAIL_SYNC=True)
 class CardAssignmentEmailTests(APITestCase):
     def setUp(self):
         self.admin = make_user("card-admin@example.com", role=User.Role.ADMIN, is_staff=True)
@@ -22,14 +25,14 @@ class CardAssignmentEmailTests(APITestCase):
         self.paid_slot(user)
         return user
 
-    def paid_slot(self, user):
+    def paid_slot(self, user, *, card_type="CUSTOM", purchaser=None):
         # Assignment lookups now require an actual paid, unfulfilled slot;
         # these tests continue to exercise normalized-email identity rules.
-        order = Order.objects.create(customer=user, amount="100.00", payment_method="RAZORPAY", payment_status="PAID",
+        order = Order.objects.create(customer=purchaser or user, amount="100.00", payment_method="RAZORPAY", payment_status="PAID",
                                      shipping_line1="Saved address", shipping_city="Hyderabad", shipping_state="Telangana", shipping_pincode="500001")
-        OrderItem.objects.create(order=order, product_id="custom", name="Custom Card", card_type="CUSTOM", color="Black", qty=1, price="100.00")
+        OrderItem.objects.create(order=order, product_id=card_type.lower(), name=card_type, card_type=card_type, color="Black", qty=1, price="100.00")
         Transaction.objects.create(order=order, amount="100.00", method="RAZORPAY", status="PAID")
-        return OrderRecipient.objects.create(order=order, user=user, profile=user.profile, name=user.full_name, email=user.email, card_type="CUSTOM")
+        return OrderRecipient.objects.create(order=order, user=user, profile=user.profile, name=user.full_name, email=user.email, card_type=card_type)
 
     def add(self, email, **extra):
         return self.client.post(reverse("admin-cards"), {"customer_email": email, "status": "ASSIGNED", **extra}, format="json")
@@ -114,19 +117,66 @@ class CardAssignmentEmailTests(APITestCase):
         self.assertIsNone(spare.user_id)
         self.assertEqual(spare.status, "UNASSIGNED")
 
-    def test_editing_existing_assignment_and_repeating_same_assignment_preserve_card(self):
+    @override_settings(FRONTEND_URL="http://localhost:5173/")
+    def test_new_assignment_queues_one_email_and_edits_and_retries_preserve_card(self):
         user = self.customer("srinadh@gmail.com")
-        card_id = self.add(user.email).data["data"]["id"]
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.add(user.email)
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(len(callbacks), 1)
+        message, = mail.outbox
+        self.assertEqual(message.to, [user.email])
+        self.assertEqual(message.subject, "Your VR's Gateway NFC Card is Ready for Activation!")
+        self.assertIn("Your NFC card has been successfully assigned to your account. Please visit your Customer Dashboard and activate your card.", message.body)
+        self.assertIn("Activate Your Card: http://localhost:5173/my-card", message.body)
+        self.assertIn('href="http://localhost:5173/my-card"', message.alternatives[0].content)
+        card_id = response.data["data"]["id"]
         card = NfcCard.objects.get(pk=card_id)
         assigned_on = card.assigned_on
-        response = self.client.patch(reverse("admin-card-detail", args=[card_id]),
-                                     {"customer_email": " SRINADH@GMAIL.COM ", "notes": "Keep this assignment"}, format="json")
-        self.assertEqual(response.status_code, 200, response.data)
-        response = self.client.post(reverse("admin-card-assign", args=[card_id]), {"email": user.email}, format="json")
-        self.assertEqual(response.status_code, 200, response.data)
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.patch(reverse("admin-card-detail", args=[card_id]),
+                                         {"customer_email": " SRINADH@GMAIL.COM ", "notes": "Keep this assignment"}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            response = self.client.post(reverse("admin-card-assign", args=[card_id]), {"email": user.email}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(callbacks, [])
+        self.assertEqual(len(mail.outbox), 1)
         card.refresh_from_db()
         self.assertEqual((card.user_id, card.assigned_on, card.notes), (user.pk, assigned_on, "Keep this assignment"))
+        self.assertEqual(card.status, NfcCard.Status.ASSIGNED)
+        self.assertIsNone(card.activated_on)
         self.assertEqual(NfcCard.objects.count(), 1)
+
+    @override_settings(FRONTEND_URL="https://site.example.com", DJANGO_ENV="production")
+    def test_order_inventory_assignment_notifies_wooden_card_recipient_once(self):
+        recipient = make_user("wooden-recipient@example.com")
+        Profile.ensure_for_user(recipient)
+        slot = self.paid_slot(recipient, card_type="WOODEN", purchaser=make_user("purchaser@example.com"))
+        card = NfcCard.objects.create(uid="WOODEN-CARD", serial_number="WOODEN-SN", card_type="WOODEN")
+        url = reverse("admin-order-assign-card", args=[slot.order_id])
+        payload = {"card_id": card.pk, "recipient_id": slot.pk}
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post(url, payload).status_code, 200)
+            self.assertEqual(self.client.post(url, payload).status_code, 200)
+        message, = mail.outbox
+        self.assertEqual(message.to, [recipient.email])
+        self.assertEqual(message.subject, CARD_ASSIGNMENT_SUBJECT)
+        self.assertIn("https://site.example.com/my-card", message.body)
+        card.refresh_from_db()
+        self.assertEqual(card.status, NfcCard.Status.ASSIGNED)
+
+    def test_rolled_back_and_already_active_cards_do_not_trigger_activation_email(self):
+        user = self.customer("no-notice@example.com")
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            with transaction.atomic():
+                self.assertEqual(self.add(user.email).status_code, 201)
+                transaction.set_rollback(True)
+        self.assertEqual(callbacks, [])
+        self.assertEqual(NfcCard.objects.count(), 0)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.add(user.email, status="ACTIVE").status_code, 201)
+        self.assertEqual(mail.outbox, [])
 
     def test_historical_duplicate_cards_are_preserved_and_cannot_be_increased(self):
         user = self.customer("same@gmail.com")
@@ -190,11 +240,14 @@ class CardAssignmentEmailTests(APITestCase):
             with self.subTest(action=action):
                 user = self.customer(f"{action}@example.com")
                 spare = NfcCard.objects.create(uid=f"NEW-{action}", serial_number=f"NEW-SN-{action}")
-                if action == "quick":
-                    response = self.client.post(reverse("admin-card-assign", args=[spare.pk]), {"email": user.email}, format="json")
-                else:
-                    response = self.client.patch(reverse("admin-card-detail", args=[spare.pk]), {"customer_email": user.email}, format="json")
+                with self.captureOnCommitCallbacks(execute=True):
+                    if action == "quick":
+                        response = self.client.post(reverse("admin-card-assign", args=[spare.pk]), {"email": user.email}, format="json")
+                    else:
+                        response = self.client.patch(reverse("admin-card-detail", args=[spare.pk]), {"customer_email": user.email}, format="json")
                 self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(mail.outbox[-1].to, [user.email])
+                self.assertEqual(mail.outbox[-1].subject, CARD_ASSIGNMENT_SUBJECT)
                 spare.refresh_from_db()
                 self.assertEqual(spare.user_id, user.pk)
                 self.assertNotIn(user.email, [row["email"] for row in self.choices().data["data"]])

@@ -202,8 +202,8 @@ def is_recipient_email_available(email, buyer_email="", *, checkout_session_id=N
     if repeat_source_id:
         from orders.repeat_purchases import validate_repeat_source
         try:
-            source = validate_repeat_source(repeat_source_id, buyer_email)
-            return purpose == DIGITAL_CARD_TYPE and normalize_recipient_email(source.user.email) == normalized_email
+            source = validate_repeat_source(repeat_source_id, buyer_email, card_type=card_type)
+            return normalize_recipient_email(source.user.email) == normalized_email
         except ValueError:
             return False
     shared_self = profile_configuration == "SHARED" and purpose in (DIGITAL_CARD_TYPE, REVIEW_CARD_TYPE) and buyer_email == normalized_email and bool(buyer_email)
@@ -304,22 +304,16 @@ def claim_recipient_email(email, buyer_email, *, index=0, card_type=DIGITAL_CARD
             if repeat_source_id:
                 from orders.repeat_purchases import validate_repeat_source
                 try:
-                    validate_repeat_source(repeat_source_id, buyer_email)
+                    source = validate_repeat_source(repeat_source_id, buyer_email, card_type=card_type)
                 except ValueError as exc:
                     raise CheckoutError(str(exc), status=409)
+                if normalize_recipient_email(source.user.email) != normalized_email:
+                    raise CheckoutError("Invalid repeat purchase recipient.")
             allocation = RecipientEmailAllocation.objects.select_for_update().filter(
                 normalized_email=normalized_email,
             ).filter(Q(card_type=purpose) | Q(card_type="")).order_by("-card_type", "pk").first()
-            if repeat_source_id:
-                from orders.repeat_purchases import validate_repeat_source
-                try:
-                    source = validate_repeat_source(repeat_source_id, buyer_email)
-                except ValueError as exc:
-                    raise CheckoutError(str(exc), status=409)
-                if normalize_recipient_email(source.user.email) != normalized_email or purpose != DIGITAL_CARD_TYPE:
-                    raise CheckoutError("Invalid repeat purchase recipient.")
-                if allocation is not None:
-                    return allocation
+            if repeat_source_id and allocation is not None:
+                return allocation
             if not repeat_source_id and not is_recipient_email_available(normalized_email, buyer_email, card_type=card_type, profile_configuration=profile_configuration):
                 raise _recipient_email_conflict(index, normalized_email)
             if allocation is not None:
@@ -408,11 +402,11 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
         if slot.get("repeat_source_id"):
             from orders.repeat_purchases import validate_repeat_source
             try:
-                source = validate_repeat_source(slot["repeat_source_id"], buyer_email)
+                source = validate_repeat_source(slot["repeat_source_id"], buyer_email, card_type=slot["card_type"])
             except ValueError as exc:
                 raise CheckoutError(str(exc), status=409)
-            if slot.get("profile_configuration") != "SHARED" or slot["card_type"] not in DIGITAL_CARD_TYPES:
-                raise CheckoutError("Invalid existing-profile configuration.")
+            if slot.get("profile_configuration") != "SHARED":
+                raise CheckoutError("Invalid repeat purchase configuration.")
             if raw.get("email") and normalize_recipient_email(raw["email"]) != normalize_recipient_email(source.user.email):
                 raise CheckoutError("Existing recipient details cannot be changed.")
             cleaned.append({"full_name": source.name, "email": normalize_recipient_email(source.user.email),

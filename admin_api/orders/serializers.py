@@ -14,7 +14,7 @@ TRACKING_LABELS = ["Order Placed", "Order Confirmed", "Shipped", "Out for Delive
 
 class OrderItemSerializer(serializers.ModelSerializer):
     previous_order = serializers.CharField(source="repeat_source.order.order_number", read_only=True, default=None)
-    existing_profile_id = serializers.IntegerField(source="repeat_source.profile_id", read_only=True, default=None)
+    existing_profile_id = serializers.SerializerMethodField()
     purchase_configuration = serializers.CharField(read_only=True)
 
     class Meta:
@@ -39,6 +39,9 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "promo_code_used",
         ]
         read_only_fields = fields
+
+    def get_existing_profile_id(self, obj):
+        return obj.repeat_source.profile_id if obj.repeat_source_id and obj.card_type != "REVIEW" else None
 
 
 class OrderRecipientSerializer(serializers.ModelSerializer):

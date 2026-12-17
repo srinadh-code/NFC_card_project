@@ -1,4 +1,11 @@
-{% autoescape off %}{% if purchaser_recipient %}Your customer account is ready!
+{% autoescape off %}{% if assignment_url %}Hi {{ name }},
+
+{{ assignment_message }}
+
+Activate Your Card: {{ assignment_url }}
+
+Thank you for choosing VR's Gateway.
+{% elif purchaser_recipient %}Your customer account is ready!
 
 Hi {{ customer_name }},
 

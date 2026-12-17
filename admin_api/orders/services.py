@@ -78,12 +78,13 @@ def apply_status_transition(order, new_status):
 
 
 @transaction.atomic
-def assign_card_to_order(order, card, recipient_id=None):
+def assign_card_to_order(order, card, recipient_id=None, *, on_assigned=None):
     """Assign real inventory to one paid allocation, with locked ownership.
 
     Historical orders without recipient rows retain their original owner-based
     fulfilment. New single-card orders may omit recipient_id; bulk orders must
     identify the slot explicitly. Repeating the same assignment is a no-op.
+    on_assigned receives the newly assigned card inside the transaction.
     """
     locked_order = Order.objects.select_for_update().get(pk=order.pk)
     if locked_order.status == Order.Status.CANCELLED:
@@ -155,4 +156,6 @@ def assign_card_to_order(order, card, recipient_id=None):
         locked_order.assigned_card = card
         locked_order.save(update_fields=["assigned_card", "updated_at"])
     order.assigned_card_id = locked_order.assigned_card_id
+    if on_assigned is not None:
+        on_assigned(card)
     return order

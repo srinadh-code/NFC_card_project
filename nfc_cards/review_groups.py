@@ -1,10 +1,46 @@
 """Review destinations scoped to existing, verified physical fulfilment groups."""
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from orders.models import OrderRecipient
 from .fulfilment import fulfilment_orders, item_recipient_groups, paid_orders, review_partitions
 from .models import NfcCard
 from .review_urls import validate_review_url
+
+
+def _review_partitions(orders):
+    for order in orders:
+        for item, rows, valid in item_recipient_groups(order):
+            for members in review_partitions(item, rows, valid):
+                if members[0].user_id:
+                    yield order, item, members
+
+
+def original_review_anchors(anchor_ids):
+    if not anchor_ids:
+        return {}
+    orders = paid_orders().filter(recipients__pk__in=anchor_ids).distinct()
+    return {
+        members[0].pk: members[0]
+        for _, item, members in _review_partitions(fulfilment_orders(orders))
+        if not item.repeat_source_id and members[0].pk in anchor_ids
+    }
+
+
+def review_groups_from_orders(orders):
+    """Return each order's slots with the original owner-controlled destination."""
+    partitions = list(_review_partitions(orders))
+    anchors = original_review_anchors({item.repeat_source_id for _, item, _ in partitions if item.repeat_source_id})
+    groups = []
+    for order, item, members in partitions:
+        anchor = members[0]
+        if item.repeat_source_id:
+            anchor = anchors.get(item.repeat_source_id)
+            if (item.profile_configuration != "SHARED" or anchor is None
+                    or anchor.user_id != members[0].user_id or anchor.order.customer_id != order.customer_id):
+                continue
+        groups.append({"anchor": anchor, "members": members, "item": item, "order": order})
+    return groups
 
 
 def review_groups(user_id=None, order_id=None, anchor_id=None, *, order_ids=None):
@@ -16,16 +52,20 @@ def review_groups(user_id=None, order_id=None, anchor_id=None, *, order_ids=None
     if order_ids is not None:
         orders = orders.filter(pk__in=order_ids)
     if anchor_id is not None:
-        orders = orders.filter(recipients__pk=anchor_id)
-    groups = []
-    for order in fulfilment_orders(orders.distinct().order_by("-placed_at", "-pk")):
-        for item, rows, valid in item_recipient_groups(order):
-            for members in review_partitions(item, rows, valid):
-                anchor = members[0]
-                if not anchor.user_id or (user_id is not None and anchor.user_id != user_id) or (anchor_id is not None and anchor.pk != anchor_id):
-                    continue
-                groups.append({"anchor": anchor, "members": members, "item": item, "order": order})
-    return groups
+        orders = orders.filter(Q(recipients__pk=anchor_id) | Q(recipients__repeat_source_id=anchor_id))
+    return [
+        group for group in review_groups_from_orders(fulfilment_orders(orders.distinct().order_by("-placed_at", "-pk")))
+        if (user_id is None or group["anchor"].user_id == user_id)
+        and (anchor_id is None or group["anchor"].pk == anchor_id)
+    ]
+
+
+def review_groups_by_anchor(groups):
+    combined = {}
+    for group in groups:
+        anchor = group["anchor"]
+        combined.setdefault(anchor.pk, {"anchor": anchor, "members": []})["members"].extend(group["members"])
+    return combined
 
 
 def card_review_group(card):

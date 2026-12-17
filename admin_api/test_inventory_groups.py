@@ -32,7 +32,7 @@ class InventoryGroupingTests(APITestCase):
         User.objects.filter(pk__in=[order.recipients.first().user_id for order in orders]).update(full_name="Same Name")
         data = self.listing(view="profiles")
         self.assertEqual(data["pagination"]["count"], 2)
-        self.assertEqual(data["inventory_summary"], {"total": 6, "shared": 6, "individual": 0})
+        self.assertEqual(data["inventory_summary"], {"total": 6, "shared": 6, "individual": 0, "existing": 0, "review": 0, "unassigned": 0})
         self.assertEqual(len({group["profile_id"] for group in data["data"]}), 2)
         for group in data["data"]:
             self.assertEqual(group["total_cards"], 3)
@@ -43,21 +43,22 @@ class InventoryGroupingTests(APITestCase):
 
     def test_individual_shared_unassigned_review_and_legacy_are_not_conflated(self):
         self.assigned([("SHARED", 3, "CUSTOM"), ("INDIVIDUAL", 2, "CUSTOM"), ("INDIVIDUAL", 1, "REVIEW")])
-        NfcCard.objects.create(uid="INVENTORY", serial_number="INVENTORY")
+        NfcCard.objects.create(uid="INVENTORY", serial_number="INVENTORY", card_type="REVIEW")
         owner = make_user("legacy-card@example.com")
         profile = Profile.ensure_for_user(owner)
         NfcCard.objects.create(uid="LEGACY", serial_number="LEGACY", user=owner, status="INACTIVE")
         missing_profile = make_user("missing-profile@example.com")
         NfcCard.objects.create(uid="NO-PROFILE", serial_number="NO-PROFILE", user=missing_profile, status="LOST")
         data = self.listing()
-        self.assertEqual(data["inventory_summary"], {"total": 9, "shared": 3, "individual": 2})
+        self.assertEqual(data["inventory_summary"], {"total": 9, "shared": 3, "individual": 2, "existing": 0, "review": 2, "unassigned": 1})
         by_uid = {row["uid"]: row for row in data["data"]}
         self.assertEqual((by_uid["INVENTORY"]["profile_id"], by_uid["INVENTORY"]["configuration"]), (None, "UNASSIGNED"))
         self.assertEqual((by_uid["LEGACY"]["profile_id"], by_uid["LEGACY"]["configuration"]), (profile.pk, "LEGACY"))
         self.assertEqual(by_uid["NO-PROFILE"]["group_key"], "legacy")
-        review = next(row for row in data["data"] if row["card_type"] == "REVIEW")
+        review = next(row for row in data["data"] if row["configuration"] == "REVIEW_INDIVIDUAL")
         self.assertIsNone(review["profile_id"])
-        self.assertEqual(review["configuration"], "REVIEW_INDIVIDUAL")
+        self.assertEqual({row["id"] for row in self.listing(card_type="REVIEW")["data"]}, {review["id"], by_uid["INVENTORY"]["id"]})
+        self.assertEqual(self.listing(configuration="UNASSIGNED")["data"][0]["id"], by_uid["INVENTORY"]["id"])
         grouped = self.listing(view="profiles")
         self.assertTrue({review["group_key"], "unassigned", "legacy"}.issubset({group["key"] for group in grouped["data"]}))
         self.assertEqual(grouped["profile_count"], 4)
@@ -80,6 +81,33 @@ class InventoryGroupingTests(APITestCase):
             grouped = self.listing(view="profiles", group_key=f"profile:{source.profile_id}")
             self.assertEqual(grouped["pagination"]["count"], 1)
             self.assertEqual(grouped["data"][0]["total_cards"], sum(expected.values()))
+
+    def test_all_cards_return_shared_original_additional_and_review_as_three_rows(self):
+        source = self.assigned([("SHARED", 1, "CUSTOM")]).recipients.first()
+        RepeatPurchaseConsent.objects.create(source_order=source.order, profile=source.profile)
+        repeat = self.order([("SHARED", 1, "CUSTOM")])
+        repeat.items.update(repeat_source=source)
+        repeat.recipients.update(user=source.user, profile=source.profile, email=source.email, repeat_source=source)
+        self.assertEqual(self.post(repeat).status_code, 200)
+        review = self.order([("INDIVIDUAL", 1, "REVIEW")])
+        review.recipients.update(user=source.user, email=source.email, profile=None)
+        self.assertEqual(self.post(review).status_code, 200)
+
+        data = self.listing()
+        self.assertEqual(data["inventory_summary"], {"total": 3, "shared": 1, "individual": 0, "existing": 1, "review": 1, "unassigned": 0})
+        self.assertEqual(data["pagination"]["count"], 3)
+        self.assertCountEqual([row["id"] for row in data["data"]], NfcCard.objects.values_list("pk", flat=True))
+        by_configuration = {row["configuration"]: row for row in data["data"]}
+        self.assertEqual(set(by_configuration), {"SHARED", "EXISTING", "REVIEW_INDIVIDUAL"})
+        profile_key = f"profile:{source.profile_id}"
+        self.assertEqual(by_configuration["SHARED"]["group_key"], profile_key)
+        self.assertEqual(by_configuration["EXISTING"]["group_key"], profile_key)
+        self.assertTrue(by_configuration["REVIEW_INDIVIDUAL"]["group_key"].startswith("review:"))
+        for view in ("cards", "profiles"):
+            filtered = self.listing(view=view, configuration="EXISTING", group_key=profile_key)
+            self.assertEqual(filtered["inventory_summary"], data["inventory_summary"])
+            group = filtered["groups"][0]
+            self.assertEqual((group["matching_cards"], group["total_cards"]), (1, 2))
 
     def test_group_totals_and_status_counts_span_nested_card_pages_and_filters(self):
         order = self.assigned([("SHARED", 10, "CUSTOM")])
@@ -123,7 +151,7 @@ class InventoryGroupingTests(APITestCase):
         for search in (str(card.pk), card.uid, card.serial_number, slot.user.email, str(slot.profile_id), order.order_number):
             data = self.listing(search=search, status="ACTIVE", configuration="SHARED")
             self.assertIn(card.pk, {row["id"] for row in data["data"]})
-            self.assertEqual(data["inventory_summary"], {"total": 3, "shared": 3, "individual": 0})
+            self.assertEqual(data["inventory_summary"], {"total": 3, "shared": 3, "individual": 0, "existing": 0, "review": 0, "unassigned": 0})
         self.assertEqual(self.listing(configuration="INDIVIDUAL")["pagination"]["count"], 0)
         self.assertEqual(self.listing(configuration="SHARED", search=card.uid)["groups"][0]["matching_cards"], 1)
 

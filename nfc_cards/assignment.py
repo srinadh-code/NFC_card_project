@@ -34,17 +34,18 @@ def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=N
     of different inventory cards serialize on the same identity. Unchanged
     ownership remains editable, including historical duplicate assignments.
     """
+    product_type = card.card_type if card is not None else card_type
     if recipient is not None and recipient.repeat_source_id:
         from orders.repeat_purchases import validate_repeat_source
-        source = validate_repeat_source(recipient.repeat_source_id, recipient.order.customer.email)
+        source = validate_repeat_source(recipient.repeat_source_id, recipient.order.customer.email,
+                                        card_type=product_type, buyer_id=recipient.order.customer_id)
         if source.user_id != customer.pk or source.profile_id != recipient.profile_id:
-            raise ValueError("The authorized profile does not match this fulfilment slot.")
+            raise ValueError("The authorized recipient does not match this fulfilment slot.")
     email = normalize_assignment_email(customer.email)
     list(assignment_accounts(email).select_for_update().order_by("pk"))
     if card is not None and card.user_id and normalize_assignment_email(card.user.email) == email:
         return
     existing = NfcCard.objects.alias(_assignment_email=Lower(Trim("user__email"))).filter(_assignment_email=email)
-    product_type = card.card_type if card is not None else card_type
     if product_type:
         existing = existing.filter(card_type__in=DIGITAL_CARD_TYPES) if allocation_card_type(product_type) == "CUSTOM" else existing.filter(card_type=product_type)
     if card is not None:
@@ -60,6 +61,8 @@ def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=N
         except (ValueError, IndexError):
             raise ValueError("Invalid shared fulfilment group.")
         if (line.profile_configuration == "SHARED" and line.card_type == product_type
+                and line.repeat_source_id == recipient.repeat_source_id
+                and not slots.exclude(repeat_source_id=recipient.repeat_source_id).exists()
                 and slots.count() == line.qty and not slots.exclude(user=customer).exists()
                 and recipient.order.payment_status == Order.PaymentStatus.PAID
                 and recipient.order.status != Order.Status.CANCELLED
