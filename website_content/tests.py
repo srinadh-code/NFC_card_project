@@ -42,7 +42,7 @@ class GeneralSettingsPublicViewTests(APITestCase):
     def test_reflects_admin_updates(self):
         obj = GeneralSettings.objects.first()
         obj.site_name = "ABC Digital"
-        obj.site_email = "hello@abcdigital.com"
+        obj.support_email = "hello@abcdigital.com"
         obj.save()
 
         response = self.client.get(reverse("public-settings"))
@@ -70,7 +70,7 @@ class GeneralSettingsAdminViewTests(APITestCase):
         self.client.force_authenticate(user=self.admin)
         payload = {
             "site_name": "ABC Digital",
-            "site_email": "hello@abcdigital.com",
+            "support_email": "hello@abcdigital.com",
             "site_phone": "+91 98765 43210",
             "site_address": "Bengaluru, Karnataka, India",
             "currency": "USD",
@@ -90,7 +90,7 @@ class GeneralSettingsAdminViewTests(APITestCase):
 
     def test_invalid_email_is_rejected(self):
         self.client.force_authenticate(user=self.admin)
-        response = self.client.patch(reverse("admin-settings"), {"site_email": "not-an-email"}, format="json")
+        response = self.client.patch(reverse("admin-settings"), {"support_email": "not-an-email"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 

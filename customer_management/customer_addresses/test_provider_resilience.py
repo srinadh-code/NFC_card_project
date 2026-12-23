@@ -61,3 +61,10 @@ class ProviderResilienceTests(SimpleTestCase):
                 pincode.requests, "get", return_value=self.response(rows)
             ), self.assertRaises(pincode.PincodeServiceUnavailable):
                 pincode._fetch_directory_mirror("506344")
+
+    @override_settings(PINCODE_DIRECTORY_URL="https://directory.example/{prefix}.json")
+    def test_cached_prefix_only_returns_requested_pin(self):
+        rows = [["Other S.O", "506343", "SO", 1, "Warangal", "Telangana"]]
+        with patch.object(pincode.cache, "get", return_value=rows), patch.object(pincode.requests, "get") as get:
+            self.assertEqual(pincode._fetch_directory_mirror("506344"), [])
+            get.assert_not_called()
