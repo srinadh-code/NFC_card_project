@@ -35,9 +35,9 @@ const SECTIONS = [
 
 type SectionKey = (typeof SECTIONS)[number]["key"]
 
-function FieldRow({ label, children }: { label: string; children: ReactNode }) {
+function FieldRow({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn("flex flex-col gap-1.5", className)}>
       <Label>{label}</Label>
       {children}
     </div>
@@ -122,7 +122,7 @@ export default function AdminSettings() {
     if (sitePhone && !normalizeSupportNumber(sitePhone)) {
       errors.sitePhone = "Enter a 10-digit Indian mobile number or an international number with + country code."
     }
-    const supportEmail = general.values.support_email ?? ""
+    const supportEmail = general.values.support_email?.trim() ?? ""
     const supportPhone = general.values.support_phone ?? ""
     const websiteUrl = general.values.website_url ?? ""
     if (supportEmail && !isValidEmailLoose(supportEmail)) {
@@ -199,13 +199,6 @@ export default function AdminSettings() {
                             onChange={(e) => general.setField("site_name", e.target.value)}
                           />
                         </FieldRow>
-                        <FieldRow label="Site Email">
-                          <Input
-                            type="email"
-                            value={general.values.site_email ?? ""}
-                            onChange={(e) => general.setField("site_email", e.target.value)}
-                          />
-                        </FieldRow>
                         <FieldRow label="Site Phone">
                           <Input
                             value={general.values.site_phone ?? ""}
@@ -244,7 +237,7 @@ export default function AdminSettings() {
                             </SelectContent>
                           </Select>
                         </FieldRow>
-                        <FieldRow label="Site Address">
+                        <FieldRow label="Site Address" className="sm:col-span-2">
                           <Input
                             value={general.values.site_address ?? ""}
                             onChange={(e) => general.setField("site_address", e.target.value)}
@@ -382,7 +375,6 @@ export default function AdminSettings() {
                             <Input
                               type="email"
                               className="pl-9"
-                              placeholder="vrsgateway@gmail.com"
                               value={general.values.support_email ?? ""}
                               onChange={(e) => {
                                 general.setField("support_email", e.target.value)
@@ -391,6 +383,9 @@ export default function AdminSettings() {
                               aria-invalid={!!generalUiErrors.supportEmail}
                             />
                           </div>
+                          <p className="text-xs text-muted-foreground">
+                            This email is used for all public website contact information, customer support and purchaser support.
+                          </p>
                           {generalUiErrors.supportEmail && (
                             <p className="text-xs text-destructive">{generalUiErrors.supportEmail}</p>
                           )}

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { publicWebsiteApi } from "@/lib/contentApi"
 import type { PublicGeneralSettings } from "@/types/content"
 import { DISABLED_SUPPORT } from "@/lib/support-contact"
+import { normalizeContactEmail } from "@/lib/utils"
 
 // Shown only while the query is loading or if the public settings API is
 // temporarily unreachable — see Navbar/Footer/Contact/public price+date
@@ -12,7 +13,6 @@ import { DISABLED_SUPPORT } from "@/lib/support-contact"
 const FALLBACK_SETTINGS: PublicGeneralSettings = {
   ...DISABLED_SUPPORT,
   site_name: "VR's GATEWAY",
-  site_email: "vrsgateway@gmail.com",
   site_phone: "",
   site_address: "Mulugu, Telangana, India",
   currency: "INR",
@@ -36,7 +36,7 @@ const FALLBACK_SETTINGS: PublicGeneralSettings = {
 }
 
 /**
- * Public-site read of Admin Settings > General (site name/email/phone/
+ * Public-site read of Admin Settings > General (site name/support email/phone/
  * address/currency/timezone). Backed by React Query, so Navbar + Footer +
  * Contact (and any other consumer) share one de-duped network call and one
  * cache entry (`queryKey: ["settings", "public"]`) — no per-component
@@ -56,7 +56,7 @@ export function usePublicSettings({ refetchInterval = false }: { refetchInterval
   })
 
   return {
-    settings: data ?? FALLBACK_SETTINGS,
+    settings: { ...(data ?? FALLBACK_SETTINGS), support_email: normalizeContactEmail(data?.support_email) },
     isLoading,
     isError,
     refetch,

@@ -430,7 +430,6 @@ export interface PublicAboutPayload {
 
 export interface GeneralSettings extends WithId {
   site_name: string
-  site_email: string
   site_phone: string
   site_address: string
   currency: string

@@ -1,4 +1,7 @@
-﻿const SECTIONS = [
+﻿import { usePublicSettings } from "@/hooks/usePublicSettings"
+import { buildMailtoHref } from "@/lib/utils"
+
+const SECTIONS = [
   {
     title: "Introduction",
     body: "VR's Gateway (\"we\", \"us\") provides NFC-enabled digital business cards and profile hosting services. This Privacy Policy explains how we collect, use, and protect your information when you purchase a card, create a profile, or otherwise use our website and services.",
@@ -23,13 +26,11 @@
     title: "Your Rights",
     body: "You may access, update, or delete your profile information at any time from your customer dashboard. You can also request a copy of your data or ask us to delete your account by contacting our support team.",
   },
-  {
-    title: "Contact for Privacy",
-    body: "If you have questions about this Privacy Policy or how your data is handled, please reach out to us at vrsgateway@gmail.com or write to VR's Gateway, Mulugu, Telangana, India.",
-  },
 ]
 
 export default function Privacy() {
+  const { settings } = usePublicSettings()
+  const supportEmail = settings.support_email
   return (
     <div className="mx-auto max-w-3xl px-4 py-(--spacing-section)">
       <h1 className="text-3xl font-bold tracking-tight text-foreground">Privacy Policy</h1>
@@ -42,6 +43,14 @@ export default function Privacy() {
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{s.body}</p>
           </section>
         ))}
+        <section>
+          <h2 className="text-lg font-semibold text-foreground">Contact for Privacy</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            If you have questions about this Privacy Policy or how your data is handled, please{" "}
+            {supportEmail && <>reach out to us at <a href={buildMailtoHref(supportEmail)} className="text-primary hover:underline">{supportEmail}</a> or </>}
+            write to VR&apos;s Gateway, Mulugu, Telangana, India.
+          </p>
+        </section>
       </div>
     </div>
   )

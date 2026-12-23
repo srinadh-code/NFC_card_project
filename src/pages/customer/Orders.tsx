@@ -20,6 +20,8 @@ import { ErrorState } from "@/components/customer/ErrorState"
 import { OrderTrackingView } from "@/components/orders/OrderTrackingView"
 import { OrderDetailsView } from "@/components/orders/OrderDetailsView"
 import { useCustomerAuthStore } from "@/store/auth-store"
+import { usePublicSettings } from "@/hooks/usePublicSettings"
+import { buildMailtoHref } from "@/lib/utils"
 import { ordersApi, toFrontendOrder, type ApiOrder } from "@/lib/api"
 import { customerOrderKeys } from "@/lib/customer-order-queries"
 import { formatCurrency, formatDate } from "@/lib/mock-api"
@@ -125,6 +127,8 @@ function OrderCard({ order, onTrack, onDetails }: {
 }
 
 export default function CustomerOrders() {
+  const { settings } = usePublicSettings()
+  const supportEmail = settings.support_email
   const customer = useCustomerAuthStore((s) => s.customer)
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedOrderId = searchParams.get("order") ?? ""
@@ -207,12 +211,14 @@ export default function CustomerOrders() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Mail className="size-3.5" /> Need help with an order? Email{" "}
-              <a href="mailto:vrsgateway@gmail.com" className="font-medium text-primary hover:underline">
-                vrsgateway@gmail.com
-              </a>
-            </p>
+            {supportEmail && (
+              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <Mail className="size-3.5" /> Need help with an order? Email{" "}
+                <a href={buildMailtoHref(supportEmail)} className="font-medium text-primary hover:underline">
+                  {supportEmail}
+                </a>
+              </p>
+            )}
             {orders.length > 0 && (
               <Button
                 variant="ghost"
