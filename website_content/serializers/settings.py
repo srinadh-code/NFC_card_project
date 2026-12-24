@@ -22,6 +22,8 @@ class GeneralSettingsSerializer(serializers.ModelSerializer):
 
     company_logo_url = serializers.CharField(read_only=True)
     favicon_url = serializers.CharField(read_only=True)
+    # Compatibility for deployed clients; never a second writable setting.
+    site_email = serializers.EmailField(source="support_email", read_only=True)
 
     class Meta:
         model = GeneralSettings
@@ -136,6 +138,8 @@ class PublicGeneralSettingsSerializer(serializers.ModelSerializer):
     never holds credentials or secrets, but this keeps the public payload
     scoped to exactly what the spec calls for.
     """
+
+    site_email = serializers.EmailField(source="support_email", read_only=True)
 
     def to_representation(self, instance):
         from django.core.exceptions import ValidationError

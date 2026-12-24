@@ -95,6 +95,24 @@ class PincodeLookupView(APIView):
         return success(info.as_dict())
 
 
+class AddressPreviewVerifyView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [PincodeLookupThrottle]
+
+    def post(self, request):
+        fields = ("city", "district", "state", "pincode", "locality", "address_line1", "address_line2", "landmark")
+        if not isinstance(request.data, dict) or any(
+            not isinstance(request.data.get(key, ""), str) or len(request.data.get(key, "")) > 255
+            for key in fields
+        ):
+            return error("Please enter valid address details.")
+        try:
+            result = pincode_service.verify_address(**{key: request.data.get(key, "").strip() for key in fields})
+        except pincode_service.PincodeServiceUnavailable:
+            return error(pincode_service.UNAVAILABLE_MESSAGE, status=503)
+        return success(result.as_dict())
+
+
 class CustomerAddressVerifyView(APIView):
     """Re-checks a saved address against the PIN directory — checkout calls
     this for the selected address so an address saved before verification

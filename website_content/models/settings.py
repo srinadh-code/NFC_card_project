@@ -19,7 +19,9 @@ class GeneralSettings(models.Model):
         EUR = "EUR", "EUR - Euro"
 
     site_name = models.CharField(max_length=150, blank=True, default="")
-    site_email = models.EmailField(blank=True, default="")
+    # Frozen legacy storage retained for rolling deployments. Contact configuration
+    # and API reads use support_email exclusively; remove after old clients retire.
+    site_email = models.EmailField(blank=True, default="", editable=False)
     site_phone = models.CharField(max_length=30, blank=True, default="")
     site_address = models.CharField(max_length=255, blank=True, default="")
     currency = models.CharField(max_length=10, choices=Currency.choices, default=Currency.INR)
