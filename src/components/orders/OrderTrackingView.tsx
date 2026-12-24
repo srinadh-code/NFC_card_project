@@ -50,7 +50,7 @@ export function OrderTrackingView({
   showShippingDetails?: boolean
 }) {
   const { settings } = usePublicSettings()
-  const supportEmail = settings.support_email || settings.site_email
+  const supportEmail = settings.support_email
   const office = deriveOfficeAddress(settings)
   const current = deriveCurrentStatus(order)
   const deliveryWindow = estimateDeliveryWindow(order)

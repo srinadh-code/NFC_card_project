@@ -27,10 +27,17 @@ export function sanitizeRedirect(path: string | null | undefined, fallback: stri
   return path
 }
 
-/** `mailto:` href, or undefined when there's no email to link to — never
- *  renders a broken `mailto:` link. */
+/** Fail closed for missing or malformed company contact configuration. */
+export function normalizeContactEmail(email: unknown): string {
+  if (typeof email !== "string") return ""
+  const value = email.trim()
+  return /^[^\s@<>?&#]+@[^\s@<>?&#]+\.[^\s@<>?&#]+$/.test(value) ? value : ""
+}
+
+/** `mailto:` href, or undefined when there's no valid email to link to. */
 export function buildMailtoHref(email: string | undefined | null): string | undefined {
-  return email ? `mailto:${email}` : undefined
+  const value = normalizeContactEmail(email)
+  return value ? `mailto:${value}` : undefined
 }
 
 /** `tel:` href (digits/leading + only), or undefined when there's no phone

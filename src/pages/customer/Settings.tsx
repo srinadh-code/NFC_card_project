@@ -25,6 +25,8 @@ import { useThemeStore } from "@/store/theme-store"
 import { ApiError, authApi, customerSettingsApi, profileApi } from "@/lib/api"
 import { useEnsuredProfile } from "@/hooks/use-ensured-profile"
 import { useGoogleReview } from "@/hooks/useGoogleReview"
+import { usePublicSettings } from "@/hooks/usePublicSettings"
+import { buildMailtoHref } from "@/lib/utils"
 import type { ThemeMode } from "@/types"
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: typeof Sun; description: string }[] = [
@@ -254,6 +256,8 @@ function PreferencesCard() {
 }
 
 export default function CustomerSettings() {
+  const { settings } = usePublicSettings()
+  const supportEmail = settings.support_email
   const authCustomer = useCustomerAuthStore((s) => s.customer)
   const { profile } = useEnsuredProfile()
   // Only digital owners edit a digital profile. Review-only recipients and
@@ -396,10 +400,13 @@ export default function CustomerSettings() {
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            To close or deactivate your account, email{" "}
-            <a href="mailto:vrsgateway@gmail.com" className="font-medium text-primary hover:underline">
-              vrsgateway@gmail.com
-            </a>{" "}
+            To close or deactivate your account, {supportEmail ? (
+              <>email{" "}
+                <a href={buildMailtoHref(supportEmail)} className="font-medium text-primary hover:underline">
+                  {supportEmail}
+                </a>
+              </>
+            ) : "contact our support team"}{" "}
             and our team will take care of it.
           </p>
         </CardContent>

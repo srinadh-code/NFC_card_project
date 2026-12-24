@@ -27,7 +27,7 @@ before(async () => {
       load(id) {
         if (id === "\0location-test-hooks") return "export const useState=(...a)=>globalThis.__locationHooks.useState(...a);export const useRef=(...a)=>globalThis.__locationHooks.useRef(...a);export const useEffect=(...a)=>globalThis.__locationHooks.useEffect(...a);"
         if (id === "\0location-test-router") return "export const Link=()=>null;export const Navigate=()=>null;export const useNavigate=()=>()=>{throw Error('Unexpected navigation')};"
-        if (id === "\0location-test-query") return "export const useQuery=({queryKey})=>({data:queryKey[0]==='payments-config'?{enabled:true,dummy_enabled:false}:undefined,isLoading:false,isFetching:false,isError:false});export const useQueryClient=()=>({fetchQuery:()=>Promise.reject(Error('No PIN provider in location fixture')),invalidateQueries(){}});"
+        if (id === "\0location-test-query") return "export const useQuery=({queryKey})=>({data:queryKey[0]==='payments-config'?{enabled:true,dummy_enabled:false}:undefined,isLoading:false,isFetching:false,isError:false});export const useQueryClient=()=>({fetchQuery:()=>Promise.resolve({verified:true,errors:{}}),invalidateQueries(){}});"
         if (id === "\0location-test-toast") return "export const toast={success:(m)=>globalThis.__locationToast('success',m),error:(m)=>globalThis.__locationToast('error',m)};"
         if (id === "\0location-test-cart") return "export const useCart=()=>({lines:globalThis.__locationLines ?? [],clearCart(){throw Error('Unexpected cart mutation')}});"
         if (id === "\0location-test-settings") return "export const usePublicSettings=()=>({settings:{currency:'INR',site_name:'Fixture'}});"
@@ -114,6 +114,7 @@ test("one Pay Now submit with valid details starts checkout immediately and rapi
   try {
     const submit = ui.find(node => node.type === "form").props.onSubmit
     const first = submit({ preventDefault() {} })
+    await Promise.resolve()
     assert.equal(calls, 1)
     await submit({ preventDefault() {} })
     assert.equal(calls, 1)

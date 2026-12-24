@@ -53,11 +53,7 @@ const SOCIALS = [
 export default function Footer() {
   const [email, setEmail] = useState("")
   const { settings } = usePublicSettings()
-  // Admin Dashboard → Settings → General → Support & Website is the source
-  // of truth here — falling back to Site Email/Phone (Basic Information)
-  // only for a site that hasn't configured Support & Website yet, same as
-  // Contact.tsx, so this never regresses to a blank footer row.
-  const supportEmail = settings.support_email || settings.site_email
+  const supportEmail = settings.support_email
   const supportPhone = settings.support_phone || settings.site_phone
   const mailtoHref = buildMailtoHref(supportEmail)
   const telHref = buildTelHref(supportPhone)
