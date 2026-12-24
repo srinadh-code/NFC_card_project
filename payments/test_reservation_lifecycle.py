@@ -111,7 +111,7 @@ class ReservationLifecycleTests(APITestCase):
         payload = fixtures._guest_payload()
         payload["provider"] = "dummy"
         payload["items"].append({"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "qty": 1})
-        payload["recipients"] = [fixtures.recipient(email="mixed@example.com"), fixtures.recipient(email="mixed@example.com")]
+        payload["recipients"] = [fixtures.recipient(email="mixed@example.com"), {**fixtures.recipient(email="mixed@example.com"), **fixtures.REVIEW_DETAILS}]
         mixed = self._checkout(payload)
         other = self.checkout()
         self.assertEqual(RecipientEmailReservation.objects.count(), 3)
@@ -121,7 +121,7 @@ class ReservationLifecycleTests(APITestCase):
     def test_shared_review_repeat_preserves_product_rules(self):
         payload = fixtures._guest_payload()
         owner = payload["contact"]["email"]
-        payload.update(provider="dummy", items=[{"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "qty": 2, "profile_configuration": "SHARED"}], recipients=[fixtures.recipient(email=owner)])
+        payload.update(provider="dummy", items=[{"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "qty": 2, "profile_configuration": "SHARED"}], recipients=[{**fixtures.recipient(email=owner), **fixtures.REVIEW_DETAILS}])
         for _ in range(2):
             checkout = self._checkout(payload)
             response = self.client.post(reverse("dummy-payment-confirm"), {"checkout_id": checkout["checkout_id"], "amount": checkout["amount"]}, format="json")

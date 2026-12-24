@@ -117,6 +117,9 @@ def ensure_recipient_accounts(order):
     """
     from profiles.models import Profile
 
+    if order.replacement_for_id:
+        # A paid replacement already contains the verified existing account and target.
+        return
     for recipient in sorted(order.recipients.all(), key=lambda r: normalize_email(r.email)):
         if recipient.repeat_source_id:
             from orders.repeat_purchases import validate_repeat_source

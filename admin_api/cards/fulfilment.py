@@ -16,7 +16,7 @@ from common.response import error, success
 from common.card_products import DIGITAL_CARD_TYPES
 from nfc_cards.fulfilment import fulfilment_orders, item_recipient_groups, order_fulfilment, paid_orders
 from nfc_cards.models import NfcCard
-from nfc_cards.review_groups import card_review_destination, review_card_is_active, review_groups, review_groups_from_orders
+from nfc_cards.review_groups import card_review_destination, review_card_is_active, review_groups, review_groups_from_orders, review_programming_ready
 from orders.models import Order, OrderRecipient
 from .serializers import AdminCardWriteSerializer, NfcCardAdminSerializer
 
@@ -181,8 +181,13 @@ class AdminCardProgrammingView(APIView):
         if not card.user_id or not linked:
             return error("Assign this physical card against an order first.", status=400)
         if request.data["confirmed"] and not card.programmed_at and card.card_type == NfcCard.CardType.REVIEW:
-            if not review_card_is_active(card) or not card_review_destination(card):
-                return error("The Review card and customer account must be active and the destination must be configured before confirming the test.", status=400)
+            programming_url = card.programming_url
+            if not review_programming_ready(card, card_review_destination(card), programming_url):
+                return error("The Review card must be assigned or active and have a configured destination and programming URL.", status=400)
+            if not review_card_is_active(card):
+                readback = request.data.get("readback_url")
+                if not isinstance(readback, str) or readback.strip() != programming_url:
+                    return error("Read the URL from this physical card in My NFC and enter it to confirm the test before activation.", status=400)
         card.programmed_at = (card.programmed_at or timezone.now()) if request.data["confirmed"] else None
         card.save(update_fields=["programmed_at", "updated_at"])
         return success(NfcCardAdminSerializer(card).data, message="Manual programming confirmation saved.")

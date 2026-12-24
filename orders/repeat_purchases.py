@@ -45,5 +45,8 @@ def repeat_contact(source):
     contact = {"full_name": source.name, "email": source.user.email, "phone": source.phone or source.user.phone or "",
                "previous_order": source.order.order_number}
     if recipient_card_type(source) == REVIEW_CARD_TYPE:
-        return {**contact, "review_group_id": source.pk, "profile_name": source.review_business_name or source.name}
+        from nfc_cards.review_groups import saved_review_destination
+
+        return {**contact, "review_group_id": source.pk, "profile_name": source.review_business_name or source.name,
+                "business_name": source.review_business_name, "google_review_url": saved_review_destination(source.review_url) or ""}
     return {**contact, "profile_id": source.profile_id, "profile_name": source.profile.company or source.name}

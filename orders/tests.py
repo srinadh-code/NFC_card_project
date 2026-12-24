@@ -13,6 +13,7 @@ from customer_management.customer_addresses.models import CustomerAddress
 from customer_management.customer_cart.models import Cart, CartItem
 from customer_management.customer_notifications.models import Announcement, Notification
 from customer_management.customer_settings.models import CustomerSettings
+from payments.tests import REVIEW_DETAILS
 
 from .models import Order, OrderRecipient, RecipientEmailAllocation
 
@@ -211,13 +212,18 @@ class CustomerOrderCreateViewTests(AuthenticatedAPITestCase):
             qty=1,
             price="499.00",
         )
-        response = self.client.post(reverse("my-orders"), _valid_payload(self.address), format="json")
+        payload = _valid_payload(self.address)
+        payload["recipients"][0].update(REVIEW_DETAILS)
+        response = self.client.post(reverse("my-orders"), payload, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         data = response.data["data"]
         self.assertEqual(str(data["amount"]), "499.00")
         self.assertEqual(data["items"][0]["card_type"], "REVIEW")
         self.assertEqual(data["items"][0]["name"], "Google Review Card")
+        anchor = OrderRecipient.objects.get(order_id=data["id"])
+        self.assertEqual((anchor.review_business_name, anchor.review_url),
+                         (REVIEW_DETAILS["business_name"], REVIEW_DETAILS["google_review_url"]))
 
     def test_rejects_an_address_that_does_not_belong_to_the_customer(self):
         """address_id is validated against the authenticated customer's own

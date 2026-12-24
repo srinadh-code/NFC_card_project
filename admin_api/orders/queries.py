@@ -22,9 +22,9 @@ def _item_configuration():
     # establishes that the order has recorded card allocations.
     has_recipients = Exists(OrderRecipient.objects.filter(order_id=OuterRef("order_id")))
     return Case(
-        When(card_type__in=DIGITAL_CARD_TYPES, repeat_source_id__isnull=False, then=Value(config.EXISTING_PROFILE)),
+        When(card_type__in=DIGITAL_CARD_TYPES, repeat_source_id__isnull=False, order__replacement_for__isnull=True, then=Value(config.EXISTING_PROFILE)),
         When(card_type__in=DIGITAL_CARD_TYPES, profile_configuration="SHARED", then=Value(config.SHARED_PROFILE)),
-        When(card_type=REVIEW_CARD_TYPE, repeat_source_id__isnull=False, then=Value(config.EXISTING_REVIEW)),
+        When(card_type=REVIEW_CARD_TYPE, repeat_source_id__isnull=False, order__replacement_for__isnull=True, then=Value(config.EXISTING_REVIEW)),
         When(card_type=REVIEW_CARD_TYPE, profile_configuration="SHARED", then=Value(config.SHARED_REVIEW)),
         When(Q(profile_configuration="INDIVIDUAL") & has_recipients, then=Case(
             When(card_type__in=DIGITAL_CARD_TYPES, then=Value(config.INDIVIDUAL_PROFILE)),
@@ -52,6 +52,6 @@ def admin_order_queryset():
     recipient_rows = OrderRecipient.objects.select_related(
         "user__onboarding", "profile", "assigned_card", "repeat_source__order",
     )
-    return Order.objects.select_related("customer__onboarding", "checkout_session").annotate(
+    return Order.objects.select_related("customer__onboarding", "checkout_session", "replacement_for").annotate(
         purchase_configuration=Coalesce(Subquery(summary), Value(PurchaseConfiguration.LEGACY)),
     ).prefetch_related(Prefetch("items", queryset=item_rows), Prefetch("recipients", queryset=recipient_rows)).order_by("-placed_at", "-pk")

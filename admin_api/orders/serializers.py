@@ -197,6 +197,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
     payment_status_display = serializers.SerializerMethodField()
     delivery = serializers.SerializerMethodField()
     account = serializers.SerializerMethodField()
+    replacement = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -228,9 +229,15 @@ class AdminOrderSerializer(serializers.ModelSerializer):
             "account",
             "tracking",
             "assigned_card_id",
+            "replacement",
             "placed_at",
         ]
         read_only_fields = fields
+
+    def get_replacement(self, obj):
+        from orders.replacements import replacement_order_details
+
+        return replacement_order_details(obj)
 
     def get_customer_name(self, obj):
         return getattr(obj, "purchaser_name", "") or obj.customer.full_name

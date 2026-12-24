@@ -1,5 +1,7 @@
 from django.db import transaction
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
@@ -9,9 +11,11 @@ from common.permissions import IsRecipientCustomer
 from common.response import error, success
 
 from .models import NfcCard, review_uid_from_identifier
-from .assignment import assignment_recipient, ensure_card_assignment_available
+from .assignment import assignment_recipient, ensure_card_assignment_available, is_replacement_card, needs_replacement_programming
+from .customer_cards import customer_inventory
 from .serializers import (
     ActivateCardSerializer,
+    CustomerNfcCardSerializer,
     DeactivateCardSerializer,
     NfcCardSerializer,
     TrackEventSerializer,
@@ -22,8 +26,27 @@ class MyCardsView(APIView):
     permission_classes = [IsRecipientCustomer]
 
     def get(self, request):
-        cards = NfcCard.objects.filter(user=request.user)
-        return success(NfcCardSerializer(cards, many=True).data)
+        cards, details, _ = customer_inventory(request.user)
+        return success(CustomerNfcCardSerializer(cards, many=True, context={"card_details": details}).data)
+
+
+class MarkLostCardView(APIView):
+    permission_classes = [IsRecipientCustomer]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        from orders.models import lock_sqlite_order_writes
+
+        lock_sqlite_order_writes()
+        card = NfcCard.objects.select_for_update().filter(pk=pk, user=request.user).first()
+        if card is None:
+            return error("Card not found.", status=404)
+        if card.status not in (NfcCard.Status.ACTIVE, NfcCard.Status.ASSIGNED, NfcCard.Status.INACTIVE, NfcCard.Status.LOST):
+            return error("This card cannot be reported lost.", status=409)
+        if card.status != NfcCard.Status.LOST:
+            card.status = NfcCard.Status.LOST
+            card.save(update_fields=["status", "updated_at"])
+        return success(NfcCardSerializer(card).data, message="Card reported lost. NFC access is blocked.")
 
 
 class ActivateCardView(APIView):
@@ -46,7 +69,7 @@ class ActivateCardView(APIView):
         if card.user_id is None and card.card_type == NfcCard.CardType.REVIEW:
             from admin_api.orders.services import assign_card_to_order
             try:
-                recipient = assignment_recipient(request.user, card.card_type)
+                recipient = assignment_recipient(request.user, card.card_type, allow_replacement=False)
                 assign_card_to_order(recipient.order, card, recipient_id=recipient.pk)
             except ValueError as exc:
                 return error(str(exc), status=400)
@@ -59,6 +82,8 @@ class ActivateCardView(APIView):
             return error("This card has been blocked. Contact support.", status=400)
         if card.status == NfcCard.Status.LOST:
             return error("This card was reported lost. Contact support.", status=400)
+        if card.status != NfcCard.Status.ACTIVE and needs_replacement_programming(card):
+            return error("This replacement card is awaiting programming confirmation.", status=409)
 
         try:
             ensure_card_assignment_available(request.user, card=card)
@@ -77,7 +102,7 @@ class ActivateCardView(APIView):
 
 
 class ActivateAssignedCardView(APIView):
-    """One-click activation for a card the admin already assigned to this customer."""
+    """Activate or reactivate an existing assignment to this customer."""
 
     permission_classes = [IsRecipientCustomer]
 
@@ -88,11 +113,13 @@ class ActivateAssignedCardView(APIView):
             return error("Card not found.", status=404)
         if card.user_id != request.user.id:
             return error("This card is not assigned to your account.", status=403)
-        if card.status != NfcCard.Status.ASSIGNED:
+        if card.status not in (NfcCard.Status.ASSIGNED, NfcCard.Status.INACTIVE):
             return error("This card is not in an assignable state.", status=400)
+        if needs_replacement_programming(card):
+            return error("This replacement card is awaiting programming confirmation.", status=409)
 
         card.status = NfcCard.Status.ACTIVE
-        card.activated_on = timezone.now()
+        card.activated_on = card.activated_on or timezone.now()
         card.save(update_fields=["status", "activated_on", "updated_at"])
 
         return success(NfcCardSerializer(card).data, message="Card activated.")
@@ -118,6 +145,8 @@ class DeactivateCardView(APIView):
 
         if card.status not in (NfcCard.Status.ACTIVE, NfcCard.Status.ASSIGNED):
             return error("This card is not currently active.", status=400)
+        if card.status == NfcCard.Status.ASSIGNED and is_replacement_card(card):
+            return error("Activate this replacement card before deactivating it.", status=409)
 
         card.status = NfcCard.Status.INACTIVE
         card.save(update_fields=["status", "updated_at"])
@@ -137,6 +166,7 @@ class CardResolveView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @method_decorator(never_cache)
     def get(self, request, identifier):
         if len(identifier) > 32:
             # Signed Review identifiers exceed the UID field's maximum
@@ -154,6 +184,8 @@ class CardResolveView(APIView):
             return resolve_review_card(request, card)
 
         if card is None or card.status not in (NfcCard.Status.ACTIVE, NfcCard.Status.ASSIGNED):
+            return error("This card is not active.", status=404)
+        if card.status == NfcCard.Status.ASSIGNED and is_replacement_card(card):
             return error("This card is not active.", status=404)
 
         profile = getattr(card.user, "profile", None) if card.user_id else None
@@ -185,7 +217,7 @@ class TrackEventView(APIView):
         data = serializer.validated_data
 
         card = NfcCard.objects.filter(uid__iexact=data["uid"]).first()
-        if card is None:
+        if card is None or card.status == NfcCard.Status.LOST:
             return error("No card found with that ID.", status=404)
 
         action_map = {

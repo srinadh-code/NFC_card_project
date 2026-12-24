@@ -37,7 +37,7 @@ from .serializers import (
     OrderTrackingByTokenSerializer,
     PublicOrderTrackingSerializer,
 )
-from .services import compose_shipping_snapshot
+from .services import compose_shipping_snapshot, create_order_recipients
 
 _NON_DIGITS_RE = re.compile(r"\D+")
 ORDER_NOT_FOUND_MESSAGE = "Order not found. Please check your Order ID and try again."
@@ -105,7 +105,7 @@ class RepeatPurchaseOrdersView(APIView):
             purchased_counts[anchor.pk] = purchased_counts.get(anchor.pk, 0) + len(group["members"])
         for group in groups:
             anchor, item = group["anchor"], group["item"]
-            if not anchor.user.is_active or anchor.user.role != User.Role.CUSTOMER:
+            if anchor.order.customer_id != request.user.pk or not anchor.user.is_active or anchor.user.role != User.Role.CUSTOMER:
                 continue
             targets = order_entry(group["order"])["review_groups"]
             if any(target["review_group_id"] == anchor.pk for target in targets):
@@ -238,6 +238,8 @@ class CustomerOrderListCreateView(APIView):
         # separately authorized, catalog-priced selection without cart writes.
         if "existing_profile_purchase" in data:
             from .repeat_checkout import selected_repeat_cart
+            if isinstance(data["existing_profile_purchase"], dict) and "replacement_card_id" in data["existing_profile_purchase"]:
+                return error("Use online payment to order a replacement card.", status=400)
             cart = selected_repeat_cart(request.user, data["existing_profile_purchase"])
         else:
             cart = get_or_create_cart(request.user)
@@ -295,9 +297,7 @@ class CustomerOrderListCreateView(APIView):
                     if existing is not None:
                         return success(OrderSerializer(existing).data, message="Order placed.", status=200)
                 recipient_details = validate_recipients(
-                    data.get("recipients"),
-                    sum(item.qty for item in cart_items),
-                    request.user.email,
+                    data.get("recipients"), sum(item.qty for item in cart_items), request.user.email,
                     product_slots=checkout_product_slots(cart_items),
                 )
                 recipient_allocations = [None] * len(recipient_details)
@@ -355,15 +355,7 @@ class CustomerOrderListCreateView(APIView):
                 )
                 # Keep the recipient snapshots and buyer-owned email holds;
                 # accounts and profiles are linked after payment is recorded.
-                recipient_rows = OrderRecipient.objects.bulk_create([
-                    OrderRecipient(
-                        order=order, name=r["full_name"], email=r["email"],
-                        phone=r["phone"], card_type=r["card_type"], profile_configuration=r.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=r.get("repeat_source_id"), shared_group=r.get("shared_group", ""),
-                        email_allocation=allocation,
-                    )
-                    for r, allocation in zip(recipient_details, recipient_allocations)
-                    for _ in range(r.get("quantity", 1))
-                ])
+                create_order_recipients(order, recipient_details, recipient_allocations)
 
         except CheckoutError as exc:
             return error(exc.message, errors=exc.errors, status=exc.status)

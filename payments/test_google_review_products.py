@@ -10,7 +10,10 @@ from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
+from accounts.models import User
 from common.test_utils import make_user
+from customer_management.customer_addresses.models import CustomerAddress
+from customer_management.customer_cart.services import add_item
 from nfc_cards.models import NfcCard
 from orders.models import Order, RecipientEmailAllocation, RecipientEmailReservation, Transaction
 from orders.pricing import ProductUnavailable, price_lines
@@ -43,7 +46,8 @@ class GoogleReviewProductPaymentTests(APITestCase):
     def payload(self, emails, *, buyer="buyer@example.com", product="google-review"):
         payload = fixtures._guest_payload(email=buyer, product_id=f"PRD-NEXORA-{product.upper()}", qty=len(emails))
         payload["recipients"] = [
-            {"full_name": f"Recipient {index + 1}", "email": email, "phone": "9876543210"}
+            {"full_name": f"Recipient {index + 1}", "email": email, "phone": "9876543210",
+             **(fixtures.REVIEW_DETAILS if product == "google-review" else {})}
             for index, email in enumerate(emails)
         ]
         return payload
@@ -159,12 +163,12 @@ class GoogleReviewProductPaymentTests(APITestCase):
         self.assertEqual(RecipientEmailReservation.objects.filter(
             allocation__normalized_email=email,
         ).count(), 0)
-        for card_type in ("CUSTOM", "REVIEW"):
+        for card_type, expected in (("CUSTOM", False), ("REVIEW", True)):
             response = self.client.post(reverse("recipient-email-availability"), {
                 "email": email, "card_type": card_type,
             }, format="json")
             self.assertEqual(response.status_code, 200, response.content)
-            self.assertFalse(response.data["data"]["available"])
+            self.assertEqual(response.data["data"]["available"], expected)
 
     def test_duplicate_review_reservation_is_rejected_before_creating_another_payment(self):
         self._checkout(self.payload(["reserved@example.com"]))
@@ -211,11 +215,14 @@ class GoogleReviewProductPaymentTests(APITestCase):
         self.assertTrue(is_recipient_email_available(email, card_type="CUSTOM"))
         paid = self._verify(checkout)
         self.assertEqual(paid.status_code, 200, paid.content)
-        self.assertFalse(is_recipient_email_available(email, card_type="REVIEW"))
+        self.assertTrue(is_recipient_email_available(email, card_type="REVIEW"))
         self.assertTrue(is_recipient_email_available(email, card_type="CUSTOM"))
+        self._checkout(self.payload([email], buyer="next-buyer@example.com"))
+        availability = self.client.post(reverse("recipient-email-availability"), {"email": email, "card_type": "REVIEW"}, format="json")
+        self.assertEqual(availability.data["data"]["reason"], "reserved")
 
-    def test_duplicate_same_type_in_one_checkout_is_still_rejected(self):
-        payload = self._with_token(self.payload(["same@example.com", " SAME@example.com "]))
+    def test_duplicate_digital_type_in_one_checkout_is_still_rejected(self):
+        payload = self._with_token(self.payload(["same@example.com", " SAME@example.com "], product="custom"))
         response = self.client.post(reverse("razorpay-checkout"), payload, format="json")
         self.assertEqual(response.status_code, 400, response.content)
         self.create_order.assert_not_called()
@@ -255,7 +262,7 @@ class GoogleReviewProductPaymentTests(APITestCase):
                 for purchased_type in ("CUSTOM", "WOODEN", "REVIEW"):
                     with self.subTest(owned_type=owned_type, status=status, purchased_type=purchased_type):
                         self.assertEqual(is_recipient_email_available(f" {email.upper()} ", card_type=purchased_type),
-                                         allocation_card_type(owned_type) != allocation_card_type(purchased_type))
+                                         purchased_type == "REVIEW" or allocation_card_type(owned_type) != allocation_card_type(purchased_type))
                 card.refresh_from_db()
                 self.assertEqual((card.user_id, card.status), (owner.pk, status))
 
@@ -264,18 +271,104 @@ class GoogleReviewProductPaymentTests(APITestCase):
         self.assertTrue(is_recipient_email_available(inventory_owner.email, card_type="CUSTOM"))
         self.assertTrue(is_recipient_email_available(inventory_owner.email, card_type="REVIEW"))
 
-    def test_old_paid_recipient_without_claim_fk_still_protects_only_its_product(self):
+    def test_review_recipient_without_claim_fk_can_receive_a_new_review_group(self):
         _, order = self.pay(self.payload(["legacy@example.com"]))
         order.recipients.update(email_allocation=None)
         RecipientEmailAllocation.objects.filter(normalized_email="legacy@example.com").delete()
-        self.assertFalse(is_recipient_email_available("legacy@example.com", card_type="REVIEW"))
+        self.assertTrue(is_recipient_email_available("legacy@example.com", card_type="REVIEW"))
         self.assertTrue(is_recipient_email_available("legacy@example.com", card_type="CUSTOM"))
+
+    def test_new_review_does_not_reclassify_an_occupied_legacy_claim(self):
+        email = "legacy-claim@example.com"
+        _, first = self.pay(self.payload([email]))
+        allocation = first.recipients.get().email_allocation
+        allocation.card_type = ""
+        allocation.save(update_fields=["card_type"])
+        _, second = self.pay(self.payload([email], buyer="next-buyer@example.com"))
+        allocation.refresh_from_db()
+        self.assertEqual(allocation.card_type, "")
+        self.assertNotEqual(second.recipients.get().email_allocation_id, allocation.pk)
+        self.assertFalse(is_recipient_email_available(email, card_type="CUSTOM"))
+
+    def test_signed_in_purchaser_can_reuse_review_email_for_independent_groups(self):
+        email = "review-owner@example.com"
+        buyer = make_user(email=email, phone="9876543210")
+        profile = Profile.ensure_for_user(buyer)
+        profile.company = "Existing profile"
+        profile.save(update_fields=["company"])
+        address = CustomerAddress.objects.create(
+            customer=buyer, full_name=buyer.full_name, phone=buyer.phone, address_line1="10 Main Road",
+            city="Hyderabad", district="Hyderabad", state="Telangana", pincode="500001",
+        )
+        admin = make_user(email="review-admin@example.com", role="ADMIN", is_staff=True)
+        expected_groups = {}
+        for mode, qty, name, url in (
+            ("INDIVIDUAL", 1, "First Business", "https://www.google.com/maps?cid=111"),
+            ("INDIVIDUAL", 1, "Second Business", "https://www.google.com/maps?cid=222"),
+            ("SHARED", 3, "Second Business", "https://www.google.com/maps?cid=222"),
+        ):
+            cache.clear()
+            self.client.force_authenticate(buyer)
+            add_item(buyer, {"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "color_name": "Black",
+                             "qty": qty, "profile_configuration": mode})
+            response = self.client.post(reverse("recipient-email-availability"), {
+                "email": email, "card_type": "REVIEW", "profile_configuration": mode,
+            }, format="json")
+            self.assertTrue(response.data["data"]["available"], response.data)
+            session = self.client.post(reverse("razorpay-checkout"), {
+                "address_id": address.pk, "recipients": [{
+                    "full_name": "Same Recipient", "email": f" {email.upper()} ", "phone": "9876543210",
+                    "business_name": name, "google_review_url": url,
+                }],
+            }, format="json")
+            self.assertEqual(session.status_code, 201, session.data)
+            paid = self._verify(session.data["data"], payment_id=f"pay_review_reuse_{self._order_seq}")
+            self.assertEqual(paid.status_code, 200, paid.data)
+            order = Order.objects.get(pk=paid.data["data"]["order_id"])
+            rows = list(order.recipients.all())
+            self.assertEqual(len(rows), qty)
+            self.assertEqual({row.user_id for row in rows}, {buyer.pk})
+            self.assertFalse(order.items.get().repeat_source_id)
+            expected_groups[str(rows[0].pk)] = (mode, name, url, qty)
+
+            self.client.force_authenticate(admin)
+            for row in rows:
+                card = NfcCard.objects.create(card_type="REVIEW", uid=f"REVIEW-{row.pk}", serial_number=f"REVIEW-{row.pk}")
+                assignment = self.client.post(reverse("admin-order-assign-card", args=[order.pk]), {
+                    "recipient_id": row.pk, "card_id": card.pk,
+                }, format="json")
+                self.assertEqual(assignment.status_code, 200, assignment.data)
+
+        self.client.force_authenticate(buyer)
+        workspace = self.client.get(reverse("customer-google-review")).data["data"]
+        self.assertEqual({group["id"]: (group["configuration"], group["business_name"], group["google_review_url"],
+                                        len(group["cards"])) for group in workspace["destinations"]}, expected_groups)
+        self.assertEqual(User.objects.filter(email__iexact=email).count(), 1)
+        self.assertEqual(list(Profile.objects.filter(user=buyer).values_list("pk", flat=True)), [profile.pk])
+        self.assertEqual(RecipientEmailAllocation.objects.filter(normalized_email=email, card_type="REVIEW").count(), 1)
+
+    def test_new_individual_and_shared_review_groups_can_share_one_cart_email(self):
+        email = "mixed-review-groups@example.com"
+        payload = self.payload([email, email])
+        payload["items"] = [
+            {"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "qty": 1},
+            {"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "qty": 3, "profile_configuration": "SHARED"},
+        ]
+        _, order = self.pay(payload)
+        rows = list(order.recipients.all())
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(len({row.user_id for row in rows}), 1)
+        self.assertEqual(len({row.email_allocation_id for row in rows}), 1)
+        self.client.force_authenticate(rows[0].user)
+        workspace = self.client.get(reverse("customer-google-review")).data["data"]
+        self.assertEqual({(group["id"], group["total_cards"]) for group in workspace["destinations"]},
+                         {(str(rows[0].pk), 1), (str(rows[1].pk), 3)})
 
     def test_pre_upgrade_checkout_snapshot_and_blank_claim_can_finish_idempotently(self):
         checkout = self._checkout(self.payload(["legacy@example.com"]))
         session = CheckoutSession.objects.get(public_id=checkout["checkout_id"])
         session.recipients = [
-            {key: value for key, value in row.items() if key not in ("card_type", "product_id")}
+            {key: value for key, value in row.items() if key not in ("card_type", "product_id", "business_name", "google_review_url")}
             for row in session.recipients
         ]
         session.save(update_fields=["recipients"])
@@ -286,6 +379,7 @@ class GoogleReviewProductPaymentTests(APITestCase):
         order = Order.objects.get()
         self.assertEqual(order.recipients.get().card_type, "REVIEW")
         self.assertEqual(order.recipients.get().email_allocation.card_type, "REVIEW")
+        self.assertEqual(order.recipients.get().review_url, "")
         self.assertEqual(Transaction.objects.count(), 1)
 
     def test_database_prevents_duplicate_same_product_claim_but_allows_both(self):

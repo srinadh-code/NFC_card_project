@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import HttpResponseRedirect
 from django.utils import timezone
 from django.utils.cache import add_never_cache_headers
@@ -20,10 +20,15 @@ from common.response import error, success
 from orders.models import Order, OrderRecipient, Transaction
 from profiles.models import Profile
 
+from .customer_cards import add_replacement_details, card_counts, purchase_details, review_purchase_details
+from .fulfilment import valid_assignment
 from .models import NfcCard
-from .serializers import NfcCardSerializer
+from .serializers import CustomerNfcCardSerializer
 from .review_urls import validate_review_url
-from .review_groups import card_review_destination, review_card_is_active, review_groups, review_groups_by_anchor, saved_review_destination
+from .review_groups import (
+    card_review_destination, customer_review_groups, legacy_review_replacements, review_card_events, review_card_is_active,
+    review_event_totals, saved_review_destination,
+)
 
 
 def digital_content_condition():
@@ -84,50 +89,71 @@ class GoogleReviewSettingsSerializer(serializers.Serializer):
 
 
 def _workspace(user, *, eligible, digital, group_id=None):
-    cards = list(NfcCard.objects.filter(user=user, card_type="REVIEW")) if eligible else []
+    cards = list(NfcCard.objects.filter(user=user, card_type="REVIEW").exclude(
+        status=NfcCard.Status.UNASSIGNED,
+    ).select_related("user")) if eligible else []
     profile = Profile.objects.filter(user=user).first() if eligible else None
-    groups = review_groups_by_anchor(review_groups(user.pk)) if eligible else {}
-    # Recorded, invalid allocations must not become editable legacy destinations.
-    allocated = set(OrderRecipient.objects.filter(assigned_card_id__in=[c.pk for c in cards]).values_list("assigned_card_id", flat=True))
-    legacy = [card for card in cards if card.pk not in allocated]
-    choices = [{"id": str(key), "configuration": group["anchor"].profile_configuration,
-                "business_name": group["anchor"].review_business_name,
-                "order_number": group["anchor"].order.order_number, "total_cards": len(group["members"])}
-               for key, group in groups.items()]
+    groups, legacy, assignments = customer_review_groups(user, cards) if eligible else ({}, [], {})
+    events = review_card_events(user, cards)
+    blank_stats = {"taps": 0, "qr_scans": 0, "total": 0}
+
+    def destination(key, configuration, business_name, url, order_number, total_cards, members, details):
+        for card in members:
+            details.setdefault(card.pk, {})["stats"] = events.get(card.pk, blank_stats)
+        add_replacement_details(members, details)
+        chosen = next((card for card in members if card.status == NfcCard.Status.ACTIVE), None)
+        if chosen is None:
+            chosen = next((card for card in members if card.status == NfcCard.Status.ASSIGNED
+                           and details[card.pk].get("purchase_type") != "REPLACEMENT"), None)
+        scan_url = (chosen.programming_url or "") if chosen else ""
+        return {
+            "id": str(key), "configuration": configuration, "business_name": business_name,
+            "order_number": order_number, "total_cards": total_cards,
+            "google_review_url": url, "configured": bool(saved_review_destination(url)),
+            "cards": CustomerNfcCardSerializer(members, many=True, context={"card_details": details}).data,
+            "counts": card_counts(members), "scan_url": scan_url, "qr_url": scan_url,
+            "stats": review_event_totals([events[card.pk] for card in members if card.pk in events]),
+        }
+
+    destinations = []
+    for key, group in groups.items():
+        anchor = group["anchor"]
+        details = {
+            row.assigned_card_id: review_purchase_details(anchor, row)
+            for row in group["members"] if assignments.get(row.assigned_card_id) == row.pk
+            and row.user_id == user.pk and valid_assignment(row, NfcCard.CardType.REVIEW)
+        }
+        members = [card for card in cards if card.pk in details]
+        destinations.append(destination(key, anchor.profile_configuration, anchor.review_business_name, anchor.review_url,
+                                        anchor.order.order_number, len(group["members"]), members, details))
+
+    legacy_destination = None
     if legacy or not groups:
-        choices.append({"id": "legacy", "configuration": "INDIVIDUAL", "business_name": profile.google_review_business_name if profile else "",
-                        "order_number": None, "total_cards": len(legacy)})
+        business_name = profile.google_review_business_name if profile else ""
+        orders = list(Order.objects.filter(
+            customer=user, assigned_card_id__in=[card.pk for card in legacy], recipients__isnull=True,
+            payment_status=Order.PaymentStatus.PAID,
+        ).exclude(status=Order.Status.CANCELLED).order_by("placed_at", "pk"))
+        replacement_orders = legacy_review_replacements().filter(customer=user).order_by("placed_at", "pk")
+        orders.extend(replacement_orders)
+        details = {order.assigned_card_id: purchase_details(order, "LEGACY", business_name) for order in orders}
+        legacy_destination = destination("legacy", "INDIVIDUAL", business_name, profile.google_review_url if profile else "",
+                                         orders[0].order_number if orders else None, len(legacy), legacy, details)
+        if legacy:
+            destinations.append(legacy_destination)
+    available = destinations or [legacy_destination]
+    choices = [{key: item[key] for key in ("id", "configuration", "business_name", "order_number", "total_cards")}
+               for item in available]
     selected = str(group_id) if group_id is not None else choices[0]["id"]
     if selected not in {choice["id"] for choice in choices}:
         raise serializers.ValidationError({"group_id": "Choose one of your Review destinations."})
-    group = groups.get(int(selected)) if selected != "legacy" else None
-    if group:
-        ids = {row.assigned_card_id for row in group["members"]}
-        cards = [card for card in cards if card.pk in ids]
-        destination = group["anchor"].review_url
-        business_name = group["anchor"].review_business_name
-    else:
-        cards = legacy
-        destination = profile.google_review_url if profile else ""
-        business_name = profile.google_review_business_name if profile else ""
-    configured = bool(saved_review_destination(destination))
-    chosen = next((card for card in cards if card.status == NfcCard.Status.ACTIVE), cards[0] if cards else None)
-    scan_url = (chosen.programming_url or "") if chosen else ""
-    totals = TapEvent.objects.filter(customer=user, card_id__in=[card.pk for card in cards]).aggregate(
-        taps=Count("pk", filter=Q(action=TapEvent.Action.REVIEW_TAP)),
-        qr_scans=Count("pk", filter=Q(action=TapEvent.Action.REVIEW_QR_SCAN)),
-    ) if eligible else {"taps": 0, "qr_scans": 0}
+    current = next(item for item in available if item["id"] == selected)
     return {
+        **current,
         "eligible": eligible, "digital_access": digital,
-        "business_name": business_name,
         "group_id": selected, "groups": choices,
-        "configuration": group["anchor"].profile_configuration if group else "INDIVIDUAL",
-        "total_cards": len(group["members"]) if group else len(cards),
-        "google_review_url": destination,
-        "configured": configured,
-        "cards": NfcCardSerializer(cards, many=True).data,
-        "scan_url": scan_url, "qr_url": scan_url,
-        "stats": {**totals, "total": totals["taps"] + totals["qr_scans"]},
+        "destinations": destinations,
+        "card_counts": {**card_counts(cards), "review_destinations": len(destinations)},
     }
 
 

@@ -8,6 +8,7 @@ urlpatterns = [
     path("cards/mine/", views.MyCardsView.as_view(), name="nfc-cards-mine"),
     path("cards/activate/", views.ActivateCardView.as_view(), name="nfc-cards-activate"),
     path("cards/track/", views.TrackEventView.as_view(), name="nfc-cards-track"),
+    path("cards/<int:pk>/mark-lost/", views.MarkLostCardView.as_view(), name="nfc-cards-mark-lost"),
     path(
         "cards/<int:pk>/activate-assigned/",
         views.ActivateAssignedCardView.as_view(),

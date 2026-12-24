@@ -173,19 +173,33 @@ class RecipientEmailAvailabilityView(APIView):
             card_type=serializer.validated_data["card_type"], profile_configuration=serializer.validated_data["profile_configuration"],
         )
         from orders.models import RecipientEmailAllocation
-        from .services import _live_recipient_reservations, _allocation_has_recipient_order, _recipient_email_has_assigned_card
-        from common.card_products import allocation_card_type
+        from .services import (
+            _live_recipient_reservations, _allocation_has_recipient_order,
+            _recipient_email_has_assigned_card, _recipient_email_is_admin,
+        )
+        from common.card_products import REVIEW_CARD_TYPE, allocation_card_type
         from django.db.models import Q
         email = serializer.validated_data["email"]
-        claims = RecipientEmailAllocation.objects.filter(normalized_email=email).filter(
-            Q(card_type=allocation_card_type(serializer.validated_data["card_type"])) | Q(card_type=""))
-        reserved = not available and not _recipient_email_has_assigned_card(email, card_type=serializer.validated_data["card_type"]) and not any(
-            _allocation_has_recipient_order(claim) for claim in claims) and any(
-            _live_recipient_reservations(claim).exists() for claim in claims)
+        card_type = serializer.validated_data["card_type"]
+        reserved = False
+        if not available:
+            claims = list(RecipientEmailAllocation.objects.filter(normalized_email=email).filter(
+                Q(card_type=allocation_card_type(card_type)) | Q(card_type="")))
+            if card_type == REVIEW_CARD_TYPE:
+                eligible = not _recipient_email_is_admin(email)
+            else:
+                eligible = not _recipient_email_has_assigned_card(email, card_type=card_type) and not any(
+                    _allocation_has_recipient_order(claim) for claim in claims)
+            reserved = eligible and any(_live_recipient_reservations(claim).exists() for claim in claims)
         return success({
             "available": available,
             "reason": "available" if available else "reserved" if reserved else "allocated",
-            "message": RECIPIENT_EMAIL_AVAILABLE_MESSAGE if available else "This email is temporarily reserved by another checkout. Please try again later." if reserved else RECIPIENT_EMAIL_ALLOCATED_MESSAGE,
+            "message": (
+                RECIPIENT_EMAIL_AVAILABLE_MESSAGE if available
+                else "This email is temporarily reserved by another checkout. Please try again later." if reserved
+                else "Please use a customer email address for this Review card." if card_type == REVIEW_CARD_TYPE
+                else RECIPIENT_EMAIL_ALLOCATED_MESSAGE
+            ),
         })
 
 
@@ -225,7 +239,8 @@ class ExistingProfileQuoteView(APIView):
             return error("Please sign in as a purchaser.", status=403)
         cart = selected_repeat_cart(customer, request.data)
         return success({"cart": CartSerializer(cart, context={"customer": customer}).data,
-                        "offers": available_offers(customer, cart)})
+                        "offers": available_offers(customer, cart),
+                        **({"replacement": cart.replacement_target.details()} if cart.replacement_target else {})})
 
 
 class RazorpayCheckoutView(APIView):
@@ -262,6 +277,8 @@ class RazorpayCheckoutView(APIView):
                     existing_profile_purchase=request.data.get("existing_profile_purchase"),
                 )
             else:
+                if "existing_profile_purchase" in request.data:
+                    return error("Sign in to check out with an existing card.", status=403)
                 contact = GuestContactSerializer(data=request.data.get("contact") or {})
                 address = GuestAddressSerializer(data=request.data.get("address") or {})
                 contact_ok, address_ok = contact.is_valid(), address.is_valid()

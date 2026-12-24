@@ -23,6 +23,7 @@ class NfcCardAdminSerializer(serializers.ModelSerializer):
     group_key = serializers.CharField(read_only=True)
     order_id = serializers.IntegerField(read_only=True, allow_null=True)
     order_number = serializers.CharField(read_only=True, allow_null=True)
+    replaces_card_id = serializers.IntegerField(read_only=True, allow_null=True)
 
     class Meta:
         model = NfcCard
@@ -42,7 +43,7 @@ class NfcCardAdminSerializer(serializers.ModelSerializer):
             "notes",
             "programming_url",
             "programmed_at",
-            "profile_id", "configuration", "group_key", "order_id", "order_number",
+            "profile_id", "configuration", "group_key", "order_id", "order_number", "replaces_card_id",
         ]
         read_only_fields = fields
 

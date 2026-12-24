@@ -14,7 +14,7 @@ from common.test_utils import make_user
 from nfc_cards.models import NfcCard
 from orders.models import Order
 from payments import test_purchaser_setup as fixtures
-from payments.tests import _guest_payload
+from payments.tests import REVIEW_DETAILS, _guest_payload
 from profiles.models import Profile
 from website_content.models import OrderCardProduct
 
@@ -47,7 +47,7 @@ class GoogleReviewOnboardingTests(APITestCase):
 
     def checkout(self, emails, buyer="review-buyer@example.com"):
         payload = _guest_payload(email=buyer, product_id="PRD-NEXORA-GOOGLE-REVIEW", qty=len(emails))
-        payload["recipients"] = [fixtures.recipient(email, f"Review recipient {index}") for index, email in enumerate(emails)]
+        payload["recipients"] = [{**fixtures.recipient(email, f"Review recipient {index}"), **REVIEW_DETAILS} for index, email in enumerate(emails)]
         return self._checkout(payload)
 
     def buy(self, emails, buyer="review-buyer@example.com"):
@@ -167,7 +167,7 @@ class GoogleReviewOnboardingTests(APITestCase):
         payload["recipients"] = [
             {**fixtures.recipient(buyer), "card_type": "CUSTOM", "product_id": "PRD-NEXORA-CUSTOM"},
             {**fixtures.recipient(digital), "card_type": "CUSTOM", "product_id": "PRD-NEXORA-CUSTOM"},
-            {**fixtures.recipient(review), "card_type": "REVIEW", "product_id": "PRD-NEXORA-GOOGLE-REVIEW"},
+            {**fixtures.recipient(review), **REVIEW_DETAILS, "card_type": "REVIEW", "product_id": "PRD-NEXORA-GOOGLE-REVIEW"},
         ]
         checkout = self._checkout(payload)
         _, order = self._pay(checkout)
@@ -209,7 +209,7 @@ class GoogleReviewOnboardingTests(APITestCase):
         ]
         payload["recipients"] = [
             {**fixtures.recipient(buyer), "card_type": "CUSTOM", "product_id": "PRD-NEXORA-CUSTOM"},
-            {**fixtures.recipient(" DUAL-BUYER@EXAMPLE.COM "), "card_type": "REVIEW", "product_id": "PRD-NEXORA-GOOGLE-REVIEW"},
+            {**fixtures.recipient(" DUAL-BUYER@EXAMPLE.COM "), **REVIEW_DETAILS, "card_type": "REVIEW", "product_id": "PRD-NEXORA-GOOGLE-REVIEW"},
         ]
         _, order = self._pay(self._checkout(payload))
         self.assertEqual(self._setup_messages(), [])

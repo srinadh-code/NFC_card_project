@@ -6,6 +6,7 @@ from .models import NfcCard
 class NfcCardSerializer(serializers.ModelSerializer):
     customer_name = serializers.SerializerMethodField()
     programming_url = serializers.ReadOnlyField()
+    programmed_at = serializers.DateTimeField(read_only=True)
 
     class Meta:
         model = NfcCard
@@ -22,6 +23,7 @@ class NfcCardSerializer(serializers.ModelSerializer):
             "purchase_date",
             "notes",
             "programming_url",
+            "programmed_at",
         ]
         read_only_fields = fields
 
@@ -48,6 +50,11 @@ class NfcCardMiniSerializer(serializers.ModelSerializer):
             "purchase_date",
         ]
         read_only_fields = fields
+
+
+class CustomerNfcCardSerializer(NfcCardSerializer):
+    def to_representation(self, card):
+        return {**super().to_representation(card), **self.context.get("card_details", {}).get(card.pk, {})}
 
 
 class ActivateCardSerializer(serializers.Serializer):

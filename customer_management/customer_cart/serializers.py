@@ -53,7 +53,7 @@ class CartItemSerializer(serializers.ModelSerializer):
         ]
 
     def get_repeat_recipient(self, obj):
-        if not obj.repeat_source_id:
+        if not obj.repeat_source_id or getattr(obj, "replacement_purchase", False):
             return None
         from orders.repeat_purchases import repeat_contact
         source = obj.repeat_source

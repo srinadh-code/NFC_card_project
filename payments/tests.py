@@ -24,6 +24,7 @@ from .models import CheckoutSession, CheckoutVerification
 KEY_SECRET = "test_key_secret"
 WEBHOOK_SECRET = "test_webhook_secret"
 NEW_PASSWORD = "NewPass@123"
+REVIEW_DETAILS = {"business_name": "Example Business", "google_review_url": "https://www.google.com/maps?cid=1000000"}
 
 
 def _sign(order_id, payment_id):
@@ -31,6 +32,7 @@ def _sign(order_id, payment_id):
 
 
 def _guest_payload(email="new.buyer@example.com", product_id="PRD-NEXORA-CUSTOM", qty=1):
+    business = REVIEW_DETAILS if product_id == "PRD-NEXORA-GOOGLE-REVIEW" else {}
     return {
         "contact": {"full_name": "New Buyer", "email": email, "phone": "9876543210"},
         "address": {
@@ -43,7 +45,7 @@ def _guest_payload(email="new.buyer@example.com", product_id="PRD-NEXORA-CUSTOM"
             "pincode": "500001",
         },
         "items": [{"product_id": product_id, "qty": qty}],
-        "recipients": [{"full_name": "New Buyer", "email": email, "phone": "9876543210"} for _ in range(qty)],
+        "recipients": [{"full_name": "New Buyer", "email": email, "phone": "9876543210", **business} for _ in range(qty)],
     }
 
 

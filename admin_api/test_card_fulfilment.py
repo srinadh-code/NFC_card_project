@@ -396,6 +396,7 @@ class CardIdentifierMigrationTests(TransactionTestCase):
         previous = [("nfc_cards", "0006_alter_nfccard_card_type")]
         latest = [("nfc_cards", "0007_card_programming_and_identifiers")]
         executor = MigrationExecutor(connection)
+        all_latest = executor.loader.graph.leaf_nodes()
         executor.migrate(previous)
         Card = executor.loader.project_state(previous).apps.get_model("nfc_cards", "NfcCard")
         first = Card.objects.create(uid="MigrationUID", serial_number="MIGRATION-1")
@@ -406,8 +407,8 @@ class CardIdentifierMigrationTests(TransactionTestCase):
             self.assertEqual(Card.objects.count(), 2)
             self.assertEqual(Card.objects.get(pk=first.pk).uid, "MigrationUID")
         finally:
-            # Test data only: restore a valid schema for subsequent tests.
+            # Rolling back this NFC migration also rolls back its dependents.
             Card.objects.filter(pk=second.pk).update(uid="DifferentMigrationUID")
-            MigrationExecutor(connection).migrate(latest)
+            MigrationExecutor(connection).migrate(all_latest)
         self.assertEqual(NfcCard.objects.count(), 2)
         self.assertIsNone(NfcCard.objects.get(pk=first.pk).programmed_at)

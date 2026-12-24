@@ -35,6 +35,23 @@ def compose_shipping_snapshot(address):
     }
 
 
+def create_order_recipients(order, recipients, allocations, *, replacement=None):
+    """Store one Review destination on the first slot of each purchased group."""
+    OrderRecipient.objects.bulk_create([
+        OrderRecipient(
+            order=order, name=recipient["full_name"], email=recipient["email"],
+            phone=recipient["phone"], card_type=recipient["card_type"], email_allocation=allocation,
+            **({"user": order.customer, "profile": replacement.profile} if replacement else {}),
+            profile_configuration=recipient["profile_configuration"],
+            repeat_source_id=recipient.get("repeat_source_id"), shared_group=recipient["shared_group"],
+            review_business_name=recipient.get("business_name", "") if index == 0 else "",
+            review_url=recipient.get("google_review_url", "") if index == 0 else "",
+        )
+        for recipient, allocation in zip(recipients, allocations)
+        for index in range(recipient["quantity"])
+    ])
+
+
 def resolve_customer_plan(user):
     """Resolve the recipient's product entitlement, independently of buyer.
 

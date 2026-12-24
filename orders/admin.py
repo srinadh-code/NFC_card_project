@@ -43,13 +43,31 @@ class OrderAdmin(admin.ModelAdmin):
     list_display = ["id", "customer", "status", "payment_status", "amount", "placed_at"]
     list_filter = ["status", "payment_status", "payment_method"]
     search_fields = ["id", "customer__email", "customer__full_name"]
-    readonly_fields = ["placed_at", "updated_at"]
+    readonly_fields = ["placed_at", "updated_at", "replacement_for"]
     inlines = [OrderItemInline, TransactionInline]
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj and obj.replacement_for_id:
+            return [*fields, "assigned_card", "customer"]
+        return fields
+
+    def has_delete_permission(self, request, obj=None):
+        if obj and obj.replacement_for_id:
+            return False
+        return super().has_delete_permission(request, obj)
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
         requested_status = obj.status
-        previous_status = Order.objects.select_for_update().get(pk=obj.pk).status if change else Order.Status.PENDING
+        previous_status = Order.Status.PENDING
+        if change:
+            current = Order.objects.select_for_update().get(pk=obj.pk)
+            previous_status = current.status
+            if current.replacement_for_id:
+                obj.assigned_card_id = current.assigned_card_id
+                obj.customer_id = current.customer_id
+                obj.replacement_for_id = current.replacement_for_id
         # Save the other edited fields without bypassing the shared transition
         # service. Its postcommit callbacks cannot run before all admin inlines
         # and the surrounding change-form transaction have committed.

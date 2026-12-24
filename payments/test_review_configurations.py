@@ -2,6 +2,7 @@
 import uuid
 from importlib import import_module
 from urllib.parse import unquote, urlsplit
+from unittest.mock import patch
 
 from django.core import mail
 from django.core.cache import cache
@@ -11,16 +12,19 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from accounts.models import User
+from analytics.models import TapEvent
 from admin_api.orders.services import apply_status_transition
 from common.test_utils import make_user
+from customer_management.customer_addresses.models import CustomerAddress
 from customer_management.customer_cart.models import Cart
 from customer_management.customer_cart.services import add_item, update_item_quantity
 from nfc_cards.fulfilment import order_fulfilment, fulfilment_orders
 from nfc_cards.models import NfcCard
-from orders.models import Order, OrderRecipient, RecipientEmailAllocation
+from orders.models import Order, OrderRecipient, RecipientEmailAllocation, RecipientEmailReservation
 from orders.services import get_allowed_templates
 from payments import tests as fixtures
-from payments.services import checkout_product_slots, validate_recipients, CheckoutError
+from payments.models import CheckoutSession
+from payments.services import checkout_product_slots, validate_recipients
 
 DESTINATION = "https://search.google.com/local/writereview?placeid=ChIJTestBusiness"
 REPLACEMENT = "https://www.google.com/maps?cid=123456789"
@@ -46,7 +50,7 @@ class ReviewConfigurationTests(APITestCase):
         data = fixtures._guest_payload(email=buyer, qty=qty, product_id="PRD-NEXORA-GOOGLE-REVIEW")
         data["items"][0]["profile_configuration"] = mode
         data["recipients"] = [{"full_name": "Review Manager", "email": recipient if mode == "SHARED" else f"{n}-{recipient}",
-                               "phone": "9876543210"} for n in range(1 if mode == "SHARED" else qty)]
+                               "phone": "9876543210", **fixtures.REVIEW_DETAILS} for n in range(1 if mode == "SHARED" else qty)]
         return data
 
     def pay(self, payload):
@@ -87,6 +91,10 @@ class ReviewConfigurationTests(APITestCase):
                 self.assertEqual(len(set(rows.values_list("user_id", flat=True))), 1)
                 self.assertEqual(len(set(rows.values_list("email_allocation_id", flat=True))), 1)
                 self.assertEqual(rows.first().email_allocation.card_type, "REVIEW")
+                self.assertEqual(list(rows.values_list("review_business_name", "review_url")), [
+                    (fixtures.REVIEW_DETAILS["business_name"], fixtures.REVIEW_DETAILS["google_review_url"]),
+                    *(("", "") for _ in range(qty - 1)),
+                ])
                 self.assertNotEqual(rows.first().user_id, order.customer_id)
                 self.assertFalse(set(get_allowed_templates(rows.first().user)) & {"luxury", "nature", "future"})
                 before = (User.objects.count(), Order.objects.count(), len(mail.outbox))
@@ -189,7 +197,8 @@ class ReviewConfigurationTests(APITestCase):
             response = self.assign(order, [{"recipient_id": row.pk, "new_card": {}} for row in order.recipients.all()])
             self.assertEqual(response.status_code, 200, response.data)
         inventory = self.client.get(reverse("admin-cards"), {"view": "profiles", "configuration": "REVIEW_SHARED"}).data
-        self.assertEqual(inventory["inventory_summary"], {"total": 6, "shared": 0, "individual": 0, "existing": 0, "review": 6, "unassigned": 0})
+        self.assertEqual(inventory["inventory_summary"], {"total": 6, "active": 0, "inactive": 0, "lost": 0,
+                                                       "shared": 0, "individual": 0, "existing": 0, "review": 6, "unassigned": 0})
         self.assertEqual(inventory["profile_count"], 0)
         self.assertEqual(len(inventory["data"]), 2)
         self.assertEqual({row["total_cards"] for row in inventory["data"]}, {3})
@@ -197,7 +206,8 @@ class ReviewConfigurationTests(APITestCase):
         profiles = self.client.get(reverse("admin-profiles")).data["data"]
         self.assertNotIn(owner.profile.pk, {row["id"] for row in profiles})
         groups = self.client.get(reverse("admin-review-groups"), {"search": owner.email}).data["data"]
-        self.assertEqual({group["id"]: group["destination"] for group in groups}, {str(first_id): DESTINATION, str(second_id): None})
+        self.assertEqual({group["id"]: group["destination"] for group in groups},
+                         {str(first_id): DESTINATION, str(second_id): fixtures.REVIEW_DETAILS["google_review_url"]})
         listed = self.client.get(reverse("admin-customers"), {"search": owner.email}).data["data"]
         self.assertEqual([(row["id"], row["recipient_allocation_count"], row["profile_status"]) for row in listed], [(owner.pk, 6, None)])
         self.client.force_authenticate(owner)
@@ -224,6 +234,8 @@ class ReviewConfigurationTests(APITestCase):
 
     def test_admin_group_scopes_assignment_and_three_links_redirect_after_configuration(self):
         _, order = self.pay(self.payload())
+        # Simulate an order paid before checkout began collecting this destination.
+        order.recipients.update(review_business_name="", review_url="")
         rows = list(order.recipients.all())
         owner = self.owner(order)
         group_id = rows[0].pk
@@ -315,9 +327,132 @@ class ReviewConfigurationTests(APITestCase):
         shared.refresh_from_db()
         self.assertEqual((shared.qty, shared.profile_configuration), (5, "SHARED"))
         slots = checkout_product_slots([{"product_id": "REVIEW", "card_type": "REVIEW", "qty": 3}])
-        repeated = [{"full_name": "Owner", "email": "duplicate@example.com", "phone": "9876543210"}] * 3
-        with self.assertRaises(CheckoutError):
-            validate_recipients(repeated, 3, buyer.email, product_slots=slots)
+        repeated = [{"full_name": "Owner", "email": "duplicate@example.com", "phone": "9876543210", **fixtures.REVIEW_DETAILS}] * 3
+        self.assertEqual(len(validate_recipients(repeated, 3, buyer.email, product_slots=slots)), 3)
+
+    def test_new_review_requires_business_settings_before_session_or_gateway_order(self):
+        for mode, changes, field in [
+            ("INDIVIDUAL", {"business_name": ""}, "business_name"),
+            ("INDIVIDUAL", {"google_review_url": "https://maps.google.com.evil.example/maps?cid=1"}, "google_review_url"),
+            ("SHARED", {"google_review_url": ""}, "google_review_url"),
+        ]:
+            with self.subTest(mode=mode, field=field):
+                cache.clear()
+                payload = self.payload(3, mode)
+                index = 2 if mode == "INDIVIDUAL" else 0
+                payload["recipients"][index].update(changes)
+                response = self.client.post(reverse("razorpay-checkout"), self._with_token(payload), format="json")
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn(field, response.data["errors"]["recipients"][str(index)])
+                self.assertFalse(CheckoutSession.objects.exists())
+        self.create_order.assert_not_called()
+
+    def test_duplicate_email_individual_checkout_saves_three_independent_destinations(self):
+        payload = self.payload(3, "INDIVIDUAL")
+        destinations = [f"https://www.google.com/maps?cid={100001 + index}" for index in range(3)]
+        for index, row in enumerate(payload["recipients"]):
+            row.update(email="same-recipient@example.com", business_name=f"Business {index + 1}", google_review_url=destinations[index])
+        payload["recipients"][1]["google_review_url"] = "https://maps.app.goo.gl/Fixture"
+        with patch("nfc_cards.review_urls._expand_short_link", return_value=destinations[1]) as expand:
+            checkout = self._checkout(payload)
+            session = CheckoutSession.objects.get(public_id=checkout["checkout_id"])
+            self.assertEqual([row["google_review_url"] for row in session.recipients], destinations)
+            self.assertEqual(RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).count(), 1)
+            payment = self._verify(checkout)
+        expand.assert_called_once_with("https://maps.app.goo.gl/Fixture")
+        self.assertEqual(payment.status_code, 200, payment.data)
+        order = Order.objects.get(pk=payment.data["data"]["order_id"])
+        rows = list(order.recipients.all())
+        self.assertEqual([row.review_url for row in rows], destinations)
+        self.assertEqual(len({row.user_id for row in rows}), 1)
+        self.assertEqual(len({row.email_allocation_id for row in rows}), 1)
+        assignment = self.assign(order, [{"recipient_id": row.pk, "new_card": {}} for row in rows])
+        self.assertEqual(assignment.status_code, 200, assignment.data)
+        slots = assignment.data["data"]["groups"][0]["slots"]
+        self.assertEqual([slot["review_destination"] for slot in slots], destinations)
+        self.assertEqual([slot["card"]["review_destination"] for slot in slots], destinations)
+        links = [slot["card"]["programming_url"] for slot in slots]
+        self.assertEqual(len(set(links)), 3)
+        first = slots[0]["card"]
+        self.assertTrue(first["can_confirm_programming"])
+        self.assertTrue(first["requires_readback"])
+        self.assertIsNone(first["programmed_at"])
+        programming = reverse("admin-card-programming", args=[first["id"]])
+        for readback in ("", links[1], destinations[0]):
+            response = self.client.post(programming, {"confirmed": True, "readback_url": readback}, format="json")
+            self.assertEqual(response.status_code, 400, response.data)
+        response = self.client.post(programming, {"confirmed": True, "readback_url": links[0]}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        first_card = NfcCard.objects.get(pk=first["id"])
+        self.assertEqual(first_card.status, NfcCard.Status.ASSIGNED)
+        self.assertIsNone(first_card.activated_on)
+        self.assertIsNotNone(first_card.programmed_at)
+        self.assertFalse(TapEvent.objects.filter(card=first_card).exists())
+        self.client.force_authenticate(rows[0].user)
+        self.assertEqual(self.client.post(programming, {"confirmed": False}, format="json").status_code, 403)
+        owner = self.owner(order)
+        for slot, link, destination in zip(slots, links, destinations):
+            card = slot["card"]
+            identifier = unquote(urlsplit(link).path.rsplit("/", 1)[-1])
+            scan = reverse("nfc-cards-resolve", args=[identifier])
+            self.client.force_authenticate(None)
+            self.assertEqual(self.client.get(scan).status_code, 404)
+            self.client.force_authenticate(owner)
+            workspace = self.client.get(reverse("customer-google-review"), {"group_id": slot["review_group_id"]}).data["data"]
+            self.assertEqual(workspace["google_review_url"], destination)
+            self.assertEqual(workspace["business_name"], slot["business_name"])
+            self.assertEqual(len(workspace["groups"]), 3)
+            self.assertEqual(self.client.post(reverse("nfc-cards-activate-assigned", args=[card["id"]])).status_code, 200)
+            self.assertEqual(self.client.get(scan).data["data"]["redirect_url"], destination)
+            self.assertEqual(TapEvent.objects.filter(card_id=card["id"], action=TapEvent.Action.REVIEW_TAP).count(), 1)
+        self.save_destination(rows[0].pk, REPLACEMENT)
+        self.client.force_authenticate(None)
+        self.assertEqual(self._verify(checkout).data["data"]["order_id"], order.pk)
+        self.assertEqual(list(order.recipients.values_list("review_url", flat=True)), [REPLACEMENT, *destinations[1:]])
+        self.assertEqual([row.assigned_card.programming_url for row in order.recipients.all()], links)
+
+    def test_authenticated_checkout_configures_shared_review_in_a_mixed_order(self):
+        buyer = make_user("signed-in-review@example.com", phone="9876543210")
+        address = CustomerAddress.objects.create(
+            customer=buyer, full_name=buyer.full_name, phone=buyer.phone, address_line1="10 Main Road",
+            city="Hyderabad", district="Hyderabad", state="Telangana", pincode="500001",
+        )
+        for product, card_type, mode, qty in [
+            ("PRD-NEXORA-CUSTOM", "CUSTOM", "INDIVIDUAL", 1),
+            ("PRD-NEXORA-GOOGLE-REVIEW", "REVIEW", "SHARED", 3),
+        ]:
+            add_item(buyer, {"product_id": product, "card_type": card_type, "profile_configuration": mode,
+                            "name": "", "color_name": "Black", "qty": qty})
+        self.client.force_authenticate(buyer)
+        digital = {"full_name": "Digital Recipient", "email": "digital@example.com", "phone": "9876543211"}
+        review = {"full_name": buyer.full_name, "email": buyer.email, "phone": buyer.phone, **fixtures.REVIEW_DETAILS}
+        response = self.client.post(reverse("razorpay-checkout"), {
+            "address_id": address.pk, "recipients": [{**digital, "google_review_url": "ignored"}, review]
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        payment = self._verify(response.data["data"])
+        self.assertEqual(payment.status_code, 200, payment.data)
+        order = Order.objects.get(pk=payment.data["data"]["order_id"])
+        self.assertEqual(order.recipients.filter(card_type="CUSTOM").get().review_url, "")
+        rows = order.recipients.filter(card_type="REVIEW")
+        self.assertEqual(rows.count(), 3)
+        self.assertEqual(set(rows.values_list("user_id", flat=True)), {buyer.pk})
+        self.assertEqual(list(rows.values_list("review_url", flat=True)), [fixtures.REVIEW_DETAILS["google_review_url"], "", ""])
+
+    def test_existing_session_without_business_settings_fulfils_via_webhook(self):
+        checkout = self._checkout(self.payload(1, "INDIVIDUAL"))
+        session = CheckoutSession.objects.get(public_id=checkout["checkout_id"])
+        session.recipients[0].pop("business_name")
+        session.recipients[0].pop("google_review_url")
+        session.save(update_fields=["recipients"])
+        for _ in range(2):
+            response = self._webhook("payment.captured", session.razorpay_order_id, session.amount_paise)
+            self.assertEqual(response.status_code, 200, response.data)
+        order = Order.objects.get()
+        recipient = order.recipients.get()
+        self.assertEqual((recipient.review_business_name, recipient.review_url), ("", ""))
+        self.owner(order)
+        self.assertEqual(self.save_destination(recipient.pk)["google_review_url"], DESTINATION)
 
     def test_invalid_group_and_unsafe_target_fail_closed_without_affecting_legacy(self):
         _, order = self.pay(self.payload())

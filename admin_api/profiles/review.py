@@ -1,6 +1,7 @@
 """Read-only admin view of paid Review allocations and legacy destinations."""
 import re
 
+from django.db.models import Q
 from rest_framework.views import APIView
 
 from admin_api.permissions import IsAdminRole
@@ -8,7 +9,7 @@ from common.pagination import StandardPagination
 from common.response import error, success
 from nfc_cards.fulfilment import card_details, fulfilment_orders, paid_orders, valid_assignment
 from nfc_cards.models import NfcCard
-from nfc_cards.review_groups import review_groups, review_groups_by_anchor, saved_review_destination
+from nfc_cards.review_groups import legacy_review_replacements, review_groups, review_groups_by_anchor, saved_review_destination
 
 
 def group_summary(group_id, user, name, email, business, url, configuration, cards):
@@ -33,7 +34,8 @@ def allocation_summary(group, *, detail=False):
     for row in group["members"]:
         entry = orders.setdefault(row.order_id, {
             "id": row.order_id, "order_number": row.order.order_number, "recipient_id": row.pk, "assignable": False,
-            "additional_cards": row.order_id != anchor.order_id,
+            "additional_cards": row.order_id != anchor.order_id and not row.order.replacement_for_id,
+            "replaces_card_id": row.order.replacement_for_id,
         })
         if not entry["assignable"] and row.assigned_card_id is None:
             entry.update(recipient_id=row.pk, assignable=True)
@@ -46,9 +48,13 @@ def allocation_summary(group, *, detail=False):
 def legacy_summaries(user_id=None, *, detail=False):
     # The legacy workspace is the owner's existing Profile destination. Only
     # cards with no recipient relationship use it in the public resolver.
-    cards = NfcCard.objects.filter(card_type=NfcCard.CardType.REVIEW, user__isnull=False,
-                                   recipient_assignments__isnull=True).select_related("user__profile")
-    orders = paid_orders().filter(recipients__isnull=True, items__card_type=NfcCard.CardType.REVIEW).select_related("customer__profile")
+    replacements = legacy_review_replacements()
+    cards = NfcCard.objects.filter(card_type=NfcCard.CardType.REVIEW, user__isnull=False).filter(
+        Q(recipient_assignments__isnull=True) | Q(fulfils_order__in=replacements),
+    ).select_related("user__profile").distinct()
+    orders = paid_orders().filter(items__card_type=NfcCard.CardType.REVIEW).filter(
+        Q(recipients__isnull=True) | Q(pk__in=replacements.values("pk")),
+    ).select_related("customer__profile")
     if user_id is not None:
         cards = cards.filter(user_id=user_id)
         orders = orders.filter(customer_id=user_id)
@@ -74,6 +80,7 @@ def legacy_summaries(user_id=None, *, detail=False):
         summary.update(purchased=len(orders) if orders and tracked == len(cards) else None,
                        remaining=len(orders) - tracked if orders else None,
                        orders=[{"id": order.pk, "order_number": order.order_number, "recipient_id": None,
+                                "replaces_card_id": order.replacement_for_id,
                                 "assignable": order.assigned_card_id is None} for order in orders])
         if detail:
             summary["cards"] = [card_details(card, order=orders_by_card.get(card.pk)) for card in cards]

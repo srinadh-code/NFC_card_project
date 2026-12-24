@@ -125,7 +125,7 @@ class SharedProfileTests(APITestCase):
         payload["items"] += [{"product_id": "PRD-NEXORA-CUSTOM", "qty": 1},
                              {"product_id": "PRD-NEXORA-GOOGLE-REVIEW", "qty": 1}]
         payload["recipients"] += [{"full_name": "Individual Owner", "email": "individual@example.com", "phone": "9876543210"},
-                                  {"full_name": "Review Owner", "email": "manager@example.com", "phone": "9876543210"}]
+                                  {"full_name": "Review Owner", "email": "manager@example.com", "phone": "9876543210", **fixtures.REVIEW_DETAILS}]
         _, order = self.pay(payload)
         self.assertEqual(order.recipients.count(), 5)
         self.assertEqual(order.recipients.filter(profile_configuration="SHARED").count(), 3)

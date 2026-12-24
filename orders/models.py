@@ -150,6 +150,10 @@ class Order(models.Model):
         blank=True,
         related_name="fulfils_order",
     )
+    replacement_for = models.OneToOneField(
+        "nfc_cards.NfcCard", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="replacement_order",
+    )
 
     placed_at = models.DateTimeField(auto_now_add=True)
     confirmed_at = models.DateTimeField(null=True, blank=True)

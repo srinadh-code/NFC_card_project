@@ -27,6 +27,29 @@ def assigned_card_emails(card_type=None):
     ).values("_assignment_email")
 
 
+def is_individual_review_slot(recipient):
+    if recipient.profile_configuration != "INDIVIDUAL" or recipient.repeat_source_id:
+        return False
+    from .fulfilment import item_recipient_groups
+
+    return any(
+        row.pk == recipient.pk and row.user_id == recipient.user_id
+        for item, rows, valid in item_recipient_groups(recipient.order)
+        if valid and item.card_type == "REVIEW" and item.profile_configuration == "INDIVIDUAL"
+        for row in rows
+    )
+
+
+def is_replacement_card(card):
+    from orders.models import Order
+
+    return Order.objects.filter(assigned_card=card, replacement_for__isnull=False).exists()
+
+
+def needs_replacement_programming(card):
+    return not card.programmed_at and is_replacement_card(card)
+
+
 def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=None, card_type=None, recipient=None):
     """Call inside the assignment transaction before creating ownership.
 
@@ -35,6 +58,16 @@ def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=N
     ownership remains editable, including historical duplicate assignments.
     """
     product_type = card.card_type if card is not None else card_type
+    if recipient is not None and recipient.order.replacement_for_id:
+        from orders.replacements import replacement_target
+
+        original = NfcCard.objects.select_for_update().get(pk=recipient.order.replacement_for_id)
+        target = replacement_target(original, customer)
+        if (original.status != NfcCard.Status.LOST or original.card_type != product_type
+                or recipient.user_id != customer.pk or recipient.profile_id != (target.profile.pk if target.profile else None)
+                or recipient.repeat_source_id != (target.source.pk if target.source else None)):
+            raise ValueError("This replacement no longer matches the lost card's paid allocation.")
+        return
     if recipient is not None and recipient.repeat_source_id:
         from orders.repeat_purchases import validate_repeat_source
         source = validate_repeat_source(recipient.repeat_source_id, recipient.order.customer.email,
@@ -71,6 +104,11 @@ def ensure_card_assignment_available(customer, *, card=None, replacing_card_id=N
     if recipient is not None and recipient.profile_configuration == "SHARED":
         raise ValueError("This shared fulfilment group does not match the paid purchase.")
     if existing.exists():
+        if recipient is not None and recipient.user_id == customer.pk and product_type == "REVIEW":
+            from .fulfilment import paid_orders
+
+            if is_individual_review_slot(recipient) and paid_orders().filter(pk=recipient.order_id).exists():
+                return
         raise ValueError("This email already has an assigned NFC card for this product.")
 
 
@@ -89,11 +127,19 @@ def eligible_assignment_recipients(*, card_type, customer=None):
     if customer is not None:
         rows = rows.filter(user=customer)
     unavailable = set(assigned_card_emails(card_type).values_list("_assignment_email", flat=True))
-    return [row for row in rows.order_by("pk") if recipient_card_type(row) == card_type and (row.profile_configuration == "SHARED" or normalize_assignment_email(row.user.email) not in unavailable)]
+    if card_type == "REVIEW":
+        rows = rows.prefetch_related("order__recipients")
+    return [
+        row for row in rows.order_by("pk") if recipient_card_type(row) == card_type
+        and (row.profile_configuration == "SHARED" or normalize_assignment_email(row.user.email) not in unavailable
+             or (card_type == "REVIEW" and is_individual_review_slot(row)))
+    ]
 
 
-def assignment_recipient(customer, card_type, recipient_id=None):
+def assignment_recipient(customer, card_type, recipient_id=None, *, allow_replacement=True):
     rows = eligible_assignment_recipients(card_type=card_type, customer=customer)
+    if not allow_replacement:
+        rows = [row for row in rows if not row.order.replacement_for_id]
     if recipient_id is not None:
         rows = [row for row in rows if row.pk == recipient_id]
     if len(rows) != 1:

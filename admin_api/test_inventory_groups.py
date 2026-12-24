@@ -32,7 +32,8 @@ class InventoryGroupingTests(APITestCase):
         User.objects.filter(pk__in=[order.recipients.first().user_id for order in orders]).update(full_name="Same Name")
         data = self.listing(view="profiles")
         self.assertEqual(data["pagination"]["count"], 2)
-        self.assertEqual(data["inventory_summary"], {"total": 6, "shared": 6, "individual": 0, "existing": 0, "review": 0, "unassigned": 0})
+        self.assertEqual(data["inventory_summary"], {"total": 6, "active": 0, "inactive": 0, "lost": 0,
+                                                    "shared": 6, "individual": 0, "existing": 0, "review": 0, "unassigned": 0})
         self.assertEqual(len({group["profile_id"] for group in data["data"]}), 2)
         for group in data["data"]:
             self.assertEqual(group["total_cards"], 3)
@@ -50,7 +51,8 @@ class InventoryGroupingTests(APITestCase):
         missing_profile = make_user("missing-profile@example.com")
         NfcCard.objects.create(uid="NO-PROFILE", serial_number="NO-PROFILE", user=missing_profile, status="LOST")
         data = self.listing()
-        self.assertEqual(data["inventory_summary"], {"total": 9, "shared": 3, "individual": 2, "existing": 0, "review": 2, "unassigned": 1})
+        self.assertEqual(data["inventory_summary"], {"total": 9, "active": 0, "inactive": 1, "lost": 1,
+                                                    "shared": 3, "individual": 2, "existing": 0, "review": 2, "unassigned": 1})
         by_uid = {row["uid"]: row for row in data["data"]}
         self.assertEqual((by_uid["INVENTORY"]["profile_id"], by_uid["INVENTORY"]["configuration"]), (None, "UNASSIGNED"))
         self.assertEqual((by_uid["LEGACY"]["profile_id"], by_uid["LEGACY"]["configuration"]), (profile.pk, "LEGACY"))
@@ -94,7 +96,8 @@ class InventoryGroupingTests(APITestCase):
         self.assertEqual(self.post(review).status_code, 200)
 
         data = self.listing()
-        self.assertEqual(data["inventory_summary"], {"total": 3, "shared": 1, "individual": 0, "existing": 1, "review": 1, "unassigned": 0})
+        self.assertEqual(data["inventory_summary"], {"total": 3, "active": 0, "inactive": 0, "lost": 0,
+                                                    "shared": 1, "individual": 0, "existing": 1, "review": 1, "unassigned": 0})
         self.assertEqual(data["pagination"]["count"], 3)
         self.assertCountEqual([row["id"] for row in data["data"]], NfcCard.objects.values_list("pk", flat=True))
         by_configuration = {row["configuration"]: row for row in data["data"]}
@@ -151,7 +154,8 @@ class InventoryGroupingTests(APITestCase):
         for search in (str(card.pk), card.uid, card.serial_number, slot.user.email, str(slot.profile_id), order.order_number):
             data = self.listing(search=search, status="ACTIVE", configuration="SHARED")
             self.assertIn(card.pk, {row["id"] for row in data["data"]})
-            self.assertEqual(data["inventory_summary"], {"total": 3, "shared": 3, "individual": 0, "existing": 0, "review": 0, "unassigned": 0})
+            self.assertEqual(data["inventory_summary"], {"total": 3, "active": 1, "inactive": 0, "lost": 0,
+                                                        "shared": 3, "individual": 0, "existing": 0, "review": 0, "unassigned": 0})
         self.assertEqual(self.listing(configuration="INDIVIDUAL")["pagination"]["count"], 0)
         self.assertEqual(self.listing(configuration="SHARED", search=card.uid)["groups"][0]["matching_cards"], 1)
 

@@ -146,7 +146,11 @@ def assign_card_to_order(order, card, recipient_id=None, *, on_assigned=None):
     card.user_id = owner_id
     card.status = NfcCard.Status.ASSIGNED
     card.assigned_on = timezone.now()
-    card.save(update_fields=["user", "status", "assigned_on", "updated_at"])
+    card_fields = ["user", "status", "assigned_on", "updated_at"]
+    if locked_order.replacement_for_id:
+        card.programmed_at = card.activated_on = None
+        card_fields += ["programmed_at", "activated_on"]
+    card.save(update_fields=card_fields)
     if recipient is not None:
         recipient.assigned_card = card
         recipient.save(update_fields=["assigned_card", "updated_at"])

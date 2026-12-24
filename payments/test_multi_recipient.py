@@ -27,7 +27,7 @@ from payments.services import (
     validate_recipients,
 )
 from payments import tests as payment_test_helpers
-from payments.tests import KEY_SECRET, WEBHOOK_SECRET, _guest_payload
+from payments.tests import KEY_SECRET, REVIEW_DETAILS, WEBHOOK_SECRET, _guest_payload
 from profiles.models import Profile
 from website_content.models import OrderCardProduct
 
@@ -57,7 +57,7 @@ class MultiRecipientPaymentTests(APITestCase):
 
     def buy(self, recipients, email="rahul@example.com", product_id="PRD-NEXORA-CUSTOM"):
         payload = _guest_payload(email=email, qty=len(recipients), product_id=product_id)
-        payload["recipients"] = recipients
+        payload["recipients"] = [{**entry, **REVIEW_DETAILS} for entry in recipients] if product_id.endswith("GOOGLE-REVIEW") else recipients
         payload["address"]["phone"] = "9000000099"
         checkout = self._checkout(payload)
         response = self._verify(checkout, payment_id=f"pay_{self._order_seq}")
@@ -636,7 +636,8 @@ class RecipientAllocationConcurrencyTests(TransactionTestCase):
                     contact={"full_name": "Checkout Buyer", "email": owner_email, "phone": "9876543210"},
                     address=address,
                     items=[{"product_id": f"PRD-NEXORA-{'GOOGLE-REVIEW' if card_type == 'REVIEW' else 'CUSTOM'}", "qty": len(emails)}],
-                    recipients=[recipient(index=index + 1, email=address_email) for index, address_email in enumerate(recipient_emails)],
+                    recipients=[{**recipient(index=index + 1, email=address_email), **(REVIEW_DETAILS if card_type == "REVIEW" else {})}
+                                for index, address_email in enumerate(recipient_emails)],
                     email_token="already-verified",
                     provider=CheckoutSession.Provider.DUMMY,
                 )

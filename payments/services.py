@@ -2,7 +2,9 @@ import logging
 import re
 import time
 import uuid
+from datetime import timedelta
 from decimal import Decimal
+from functools import wraps
 from types import SimpleNamespace
 
 from django.conf import settings
@@ -33,7 +35,7 @@ from orders.models import (
     Transaction,
 )
 from orders.pricing import ProductUnavailable, price_lines
-from orders.services import compose_shipping_snapshot
+from orders.services import compose_shipping_snapshot, create_order_recipients
 
 from . import razorpay, verification
 from .models import CheckoutSession, CheckoutVerification
@@ -206,8 +208,12 @@ def is_recipient_email_available(email, buyer_email="", *, checkout_session_id=N
             return normalize_recipient_email(source.user.email) == normalized_email
         except ValueError:
             return False
-    shared_self = profile_configuration == "SHARED" and purpose in (DIGITAL_CARD_TYPE, REVIEW_CARD_TYPE) and buyer_email == normalized_email and bool(buyer_email)
-    if shared_self and not User.objects.filter(email__iexact=normalized_email, role=User.Role.ADMIN).exists():
+    shared_self = profile_configuration == "SHARED" and buyer_email == normalized_email and bool(buyer_email)
+    # Review destinations belong to paid slots. An existing Review order or
+    # physical card for this account does not claim future destinations.
+    if purpose == REVIEW_CARD_TYPE or shared_self:
+        if _recipient_email_is_admin(normalized_email):
+            return False
         holds = RecipientEmailReservation.objects.filter(allocation__normalized_email=normalized_email).filter(
             Q(allocation__card_type=purpose) | Q(allocation__card_type=""))
         live = CheckoutSession.objects.exclude(status__in=(CheckoutSession.Status.FAILED, CheckoutSession.Status.FULFILLED)).values("public_id")
@@ -261,11 +267,15 @@ def _live_recipient_reservations(allocation):
     return allocation.reservations.filter(checkout_session_id__in=live_sessions)
 
 
-def _recipient_email_has_assigned_card(normalized_email, *, card_type=DIGITAL_CARD_TYPE):
-    if User.objects.annotate(normalized_email=Lower(Trim("email"))).filter(
+def _recipient_email_is_admin(normalized_email):
+    return User.objects.annotate(normalized_email=Lower(Trim("email"))).filter(
         normalized_email=normalized_email,
         role=User.Role.ADMIN,
-    ).exists():
+    ).exists()
+
+
+def _recipient_email_has_assigned_card(normalized_email, *, card_type=DIGITAL_CARD_TYPE):
+    if _recipient_email_is_admin(normalized_email):
         return True
     card_types = (REVIEW_CARD_TYPE,) if allocation_card_type(card_type) == REVIEW_CARD_TYPE else DIGITAL_CARD_TYPES
     if OrderRecipient.objects.annotate(normalized_email=Lower(Trim("email"))).filter(
@@ -294,7 +304,32 @@ def _is_sqlite_lock_error(exc):
     return connection.vendor == "sqlite" and "locked" in str(exc).lower()
 
 
-def claim_recipient_email(email, buyer_email, *, index=0, card_type=DIGITAL_CARD_TYPE, profile_configuration="INDIVIDUAL", repeat_source_id=None):
+def retry_payment_write(operation):
+    @wraps(operation)
+    def retry(*args, **kwargs):
+        for attempt in range(5):
+            try:
+                return operation(*args, **kwargs)
+            except OperationalError as exc:
+                if not _is_sqlite_lock_error(exc) or connection.in_atomic_block or attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    return retry
+
+
+def _locked_recipient_email_allocation(email, purpose):
+    allocation = RecipientEmailAllocation.objects.select_for_update().filter(
+        normalized_email=email,
+    ).filter(Q(card_type=purpose) | Q(card_type="")).order_by("-card_type", "pk").first()
+    if (purpose == REVIEW_CARD_TYPE and allocation and not allocation.card_type
+            and _allocation_has_recipient_order(allocation)):
+        # Leave older ambiguous orders under the existing claim so a new
+        # Review purchase never changes eligibility for a digital profile.
+        return None
+    return allocation
+
+
+def claim_recipient_email(email, buyer_email, *, index=0, card_type=DIGITAL_CARD_TYPE, profile_configuration="INDIVIDUAL", repeat_source_id=None, checkout_session_id=None):
     normalized_email = normalize_recipient_email(email)
     purpose = allocation_card_type(card_type)
     if not purpose:
@@ -309,12 +344,13 @@ def claim_recipient_email(email, buyer_email, *, index=0, card_type=DIGITAL_CARD
                     raise CheckoutError(str(exc), status=409)
                 if normalize_recipient_email(source.user.email) != normalized_email:
                     raise CheckoutError("Invalid repeat purchase recipient.")
-            allocation = RecipientEmailAllocation.objects.select_for_update().filter(
-                normalized_email=normalized_email,
-            ).filter(Q(card_type=purpose) | Q(card_type="")).order_by("-card_type", "pk").first()
+            allocation = _locked_recipient_email_allocation(normalized_email, purpose)
             if repeat_source_id and allocation is not None:
                 return allocation
-            if not repeat_source_id and not is_recipient_email_available(normalized_email, buyer_email, card_type=card_type, profile_configuration=profile_configuration):
+            if not repeat_source_id and not is_recipient_email_available(
+                normalized_email, buyer_email, card_type=card_type, profile_configuration=profile_configuration,
+                checkout_session_id=checkout_session_id,
+            ):
                 raise _recipient_email_conflict(index, normalized_email)
             if allocation is not None:
                 allocation.owner_email = normalize_recipient_email(buyer_email)
@@ -335,16 +371,22 @@ def reserve_recipient_emails(checkout_session_id, recipients, buyer_email):
     for attempt in range(5):
         try:
             with transaction.atomic():
+                reserved = set()
                 for index, recipient in recipient_claim_order(recipients):
                     normalized_email = normalize_recipient_email(recipient["email"])
+                    card_type = recipient.get("card_type", DIGITAL_CARD_TYPE)
+                    claim_key = (normalized_email, allocation_card_type(card_type))
+                    if claim_key in reserved:
+                        continue
                     allocation = claim_recipient_email(
                         normalized_email, normalized_buyer_email, index=index,
-                        card_type=recipient.get("card_type", DIGITAL_CARD_TYPE), profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
+                        card_type=card_type, profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
                     )
                     RecipientEmailReservation.objects.create(
                         allocation=allocation,
                         checkout_session_id=checkout_session_id,
                     )
+                    reserved.add(claim_key)
             return
         except CheckoutError:
             raise
@@ -375,8 +417,28 @@ def fail_checkout_session(session):
         release_checkout_reservations(locked_session)
 
 
-def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, checkout_session_id=None, indian_mobile=True, product_slots=None):
-    """Validate one distinct, available email allocation for every card.
+def _review_business_details(raw, errors, *, required):
+    # Previously created payment sessions have neither field. New sessions
+    # store the canonical URL so callbacks never need to expand a short link.
+    if not required and "business_name" not in raw and "google_review_url" not in raw:
+        return {}
+    from nfc_cards.review_urls import validate_review_url
+
+    name = raw.get("business_name")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 150 or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        errors["business_name"] = ["Enter a business name of at most 150 characters."]
+    destination = ""
+    try:
+        destination = validate_review_url(raw.get("google_review_url", ""), expand_short_links=required)
+        if not destination:
+            errors["google_review_url"] = ["Enter your Google Maps business link or direct Google Review link."]
+    except ValidationError as exc:
+        errors["google_review_url"] = exc.messages
+    return {"business_name": name.strip() if isinstance(name, str) else "", "google_review_url": destination}
+
+
+def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, checkout_session_id=None, indian_mobile=True, product_slots=None, require_review_details=True):
+    """Validate recipient contacts and the settings for new Review groups.
 
     ``indian_mobile`` (the default for every new checkout/order) requires each
     recipient phone to be an Indian mobile number and stores it as the bare
@@ -398,7 +460,7 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
     for index, raw in enumerate(raw_recipients, start=1):
         if not isinstance(raw, dict):
             raise CheckoutError("Recipient details are invalid.", errors={"recipients": [f"Recipient {index} is invalid."]})
-        slot = product_slots[index - 1] if product_slots is not None else {}
+        slot = product_slots[index - 1] if product_slots is not None else {"card_type": DIGITAL_CARD_TYPE}
         if slot.get("repeat_source_id"):
             from orders.repeat_purchases import validate_repeat_source
             try:
@@ -436,9 +498,9 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
             if not re.fullmatch(r"\+?[0-9 ().-]+", phone) or not 7 <= len(digits) <= 15 or len(phone) > 20:
                 errors["phone"] = ["Enter a phone number with 7 to 15 digits; a country code is allowed."]
             normalized_phone = ("+" if phone.startswith("+") else "") + digits
+        review = _review_business_details(raw, errors, required=require_review_details) if not errors and slot["card_type"] == REVIEW_CARD_TYPE else {}
         if errors:
             raise CheckoutError(f"Please check recipient {index}.", errors={"recipients": {str(index - 1): errors}})
-        slot = product_slots[index - 1] if product_slots is not None else {"card_type": DIGITAL_CARD_TYPE}
         card_type = slot["card_type"]
         if card_type not in CARD_TYPES:
             raise CheckoutError("Choose a supported card product.")
@@ -447,18 +509,22 @@ def validate_recipients(raw_recipients, total_quantity, buyer_email="", *, check
         product_id = slot.get("product_id")
         if product_id and raw.get("product_id") is not None and str(raw["product_id"]).upper() != str(product_id).upper():
             raise CheckoutError("Recipient product does not match the purchased card.", errors={"recipients": {str(index - 1): {"product_id": ["Product mismatch."]}}})
-        cleaned.append({"full_name": name, "email": email, "phone": normalized_phone, "card_type": card_type, "profile_configuration": slot.get("profile_configuration", "INDIVIDUAL"), "quantity": slot.get("quantity", 1), "shared_group": slot.get("shared_group", "")})
+        cleaned.append({"full_name": name, "email": email, "phone": normalized_phone, "card_type": card_type, "profile_configuration": slot.get("profile_configuration", "INDIVIDUAL"), "quantity": slot.get("quantity", 1), "shared_group": slot.get("shared_group", ""), **review})
         if product_id:
             cleaned[-1]["product_id"] = product_id
-    seen_emails = set()
+    seen_emails = {}
     for index, recipient in enumerate(cleaned):
         identity = (recipient["email"], allocation_card_type(recipient["card_type"]))
-        if identity in seen_emails:
+        new_review = identity[1] == REVIEW_CARD_TYPE and not recipient.get("repeat_source_id")
+        if identity in seen_emails and not (new_review and seen_emails[identity]):
             raise CheckoutError(
                 "Use a different email address for each NFC card.",
                 errors={"recipients": {str(index): {"email": ["Recipient emails must be unique for each card type within checkout."]}}},
             )
-        seen_emails.add(identity)
+        if identity in seen_emails:
+            # Same checkout and email claim, with a separate destination per slot.
+            continue
+        seen_emails[identity] = new_review
         if recipient.get("repeat_source_id"):
             continue
         if not is_recipient_email_available(
@@ -532,6 +598,7 @@ def create_checkout_session(
         raise CheckoutError("Online payment isn't available right now.", errors={"code": "payments_unavailable"}, status=503)
 
     promo_code = ""
+    replacement = None
     total_quantity = 0
     if customer is not None:
         if address_id is None:
@@ -557,6 +624,7 @@ def create_checkout_session(
         if existing_profile_purchase is not None:
             from orders.repeat_checkout import selected_repeat_cart
             cart = selected_repeat_cart(customer, existing_profile_purchase)
+            replacement = cart.replacement_target
         else:
             cart = get_or_create_cart(customer)
         lines = list(cart.items.all())
@@ -609,7 +677,7 @@ def create_checkout_session(
     delivery_phone = saved.phone if customer is not None else (address or {}).get("phone", contact_values["phone"])
     if not isinstance(delivery_phone, str) or not re.fullmatch(r"\+?[0-9 ().-]{7,20}", delivery_phone.strip()) or not 7 <= len(re.sub(r"\D", "", delivery_phone)) <= 15:
         raise CheckoutError("A valid delivery phone number is required.", errors={"address": {"phone": ["Enter a phone number with 7 to 15 digits."]}})
-    validated_recipients = validate_recipients(
+    validated_recipients = [replacement_recipient(replacement, lines)] if replacement else validate_recipients(
         recipients, total_quantity, contact_values["email"],
         product_slots=checkout_product_slots(lines),
     )
@@ -638,13 +706,46 @@ def create_checkout_session(
         "amount": first_order["final_amount"],
         "shipping": Decimal("0"),
     }
+    if replacement:
+        from .reservations import expire_test_reservations, reservation_lifetime
+
+        if provider == CheckoutSession.Provider.DUMMY:
+            expire_test_reservations()
+        else:
+            # A crashed worker can leave a session whose gateway order was never
+            # handed to the browser. Reconcile normally if a gateway ID appeared.
+            abandoned = replacement.card.replacement_checkouts.filter(
+                status=CheckoutSession.Status.CREATED, provider=CheckoutSession.Provider.RAZORPAY,
+                razorpay_order_id__isnull=True,
+                created_at__lte=timezone.now() - timedelta(seconds=reservation_lifetime()),
+            ).first()
+            if abandoned:
+                cancel_checkout_session(abandoned.public_id)
     for attempt in range(5):
         try:
             with transaction.atomic():
+                if replacement:
+                    from orders.models import lock_sqlite_order_writes
+                    from orders.replacements import select_replacement
+
+                    lock_sqlite_order_writes()
+                    try:
+                        current = select_replacement(replacement.card.pk, customer, lock=True)
+                    except ValueError as exc:
+                        raise CheckoutError(str(exc), status=409) from exc
+                    if replacement_recipient(current, lines) != validated_recipients[0]:
+                        raise CheckoutError("The replacement details changed. Please review the order again.", status=409)
+                    existing = current.card.replacement_checkouts.filter(status=CheckoutSession.Status.CREATED).first()
+                    if existing:
+                        if (all(getattr(existing, field) == value for field, value in session_values.items())
+                                and (existing.provider == CheckoutSession.Provider.DUMMY or existing.razorpay_order_id)):
+                            return existing
+                        raise CheckoutError("A payment attempt is already open. Use the same delivery and discount details to resume it.", status=409)
+                    session_values["replacement_for_id"] = current.card.pk
                 session = CheckoutSession.objects.create(**session_values)
                 # A local test-payment summary is not a payment attempt. Real
                 # gateway sessions still claim before creating their gateway order.
-                if not (provider == CheckoutSession.Provider.DUMMY and defer_reservation):
+                if not replacement and not (provider == CheckoutSession.Provider.DUMMY and defer_reservation):
                     reserve_recipient_emails(session.public_id, validated_recipients, contact_values["email"])
             break
         except OperationalError as exc:
@@ -664,7 +765,13 @@ def create_checkout_session(
         fail_checkout_session(session)
         raise CheckoutError("We couldn't start the payment. Please try again in a moment.", status=502)
     session.razorpay_order_id = rp_order["id"]
-    session.save(update_fields=["razorpay_order_id"])
+    if replacement:
+        if not CheckoutSession.objects.filter(pk=session.pk, status=CheckoutSession.Status.CREATED).update(
+            razorpay_order_id=session.razorpay_order_id,
+        ):
+            raise CheckoutError("This payment attempt expired. Please try again.", status=409)
+    else:
+        session.save(update_fields=["razorpay_order_id"])
     return session
 
 
@@ -692,6 +799,19 @@ PAYMENT_METHOD_FOR_PROVIDER = {
 }
 
 
+def replacement_recipient(target, lines):
+    slots = checkout_product_slots(lines)
+    if len(slots) != 1:
+        raise CheckoutError("A replacement must include one physical card.")
+    slot = slots[0]
+    source_id = target.source.pk if target.source else None
+    if (slot["quantity"] != 1 or slot["repeat_source_id"] != source_id
+            or slot["card_type"] != target.card.card_type or slot["profile_configuration"] != target.configuration):
+        raise CheckoutError("The replacement details changed. Please review the order again.", status=409)
+    owner = target.card.user
+    return {**slot, "full_name": owner.full_name, "email": normalize_recipient_email(owner.email), "phone": owner.phone}
+
+
 def _fulfill(session, *, via, payment_ref=None):
     """Turns a paid, row-locked CheckoutSession into the real order — exactly
     once (a FULFILLED session just returns). Must run inside the caller's
@@ -705,14 +825,25 @@ def _fulfill(session, *, via, payment_ref=None):
     if session.status == CheckoutSession.Status.FAILED:
         raise CheckoutError("This checkout can no longer be paid. Please start again.", status=409)
 
+    replacement = None
+    if session.replacement_for_id:
+        from orders.replacements import select_replacement
+
+        if session.customer_id is None:
+            raise CheckoutError("The replacement purchaser is unavailable.", status=409)
+        try:
+            replacement = select_replacement(session.replacement_for_id, session.customer, lock=True)
+        except ValueError as exc:
+            raise CheckoutError(str(exc), status=409) from exc
     recipients = session.recipients or [{"full_name": session.full_name, "email": session.email, "phone": session.phone}]
-    validated_recipients = validate_recipients(
+    validated_recipients = [replacement_recipient(replacement, session.lines)] if replacement else validate_recipients(
         recipients,
         sum(int(line.get("qty", 0)) for line in session.lines),
         session.email,
         checkout_session_id=session.public_id,
         indian_mobile=False,
         product_slots=checkout_product_slots(session.lines),
+        require_review_details=False,
     )
 
     user, account_created = _provision_user(session)
@@ -724,12 +855,17 @@ def _fulfill(session, *, via, payment_ref=None):
     allocations = [None] * len(validated_recipients)
     for index, recipient in recipient_claim_order(validated_recipients):
         purpose = allocation_card_type(recipient["card_type"])
-        allocation = RecipientEmailAllocation.objects.select_for_update().filter(
-            normalized_email=recipient["email"],
-        ).filter(Q(card_type=purpose) | Q(card_type="")).order_by("-card_type", "pk").first()
-        if allocation is None:
+        allocation = _locked_recipient_email_allocation(recipient["email"], purpose)
+        if replacement:
+            if allocation is None:
+                allocation, _ = RecipientEmailAllocation.objects.get_or_create(
+                    normalized_email=recipient["email"], card_type=purpose,
+                    defaults={"owner_email": recipient["email"]},
+                )
+        elif allocation is None:
             allocation = claim_recipient_email(
                 recipient["email"], session.email, index=index, card_type=recipient["card_type"], profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"),
+                checkout_session_id=session.public_id,
             )
         elif not is_recipient_email_available(
             recipient["email"], session.email,
@@ -743,6 +879,7 @@ def _fulfill(session, *, via, payment_ref=None):
 
     order = Order(
         customer=user,
+        replacement_for_id=session.replacement_for_id,
         purchaser_name=session.full_name,
         purchaser_email=session.email,
         purchaser_phone=session.phone,
@@ -779,17 +916,10 @@ def _fulfill(session, *, via, payment_ref=None):
             for line in session.lines
         ]
     )
-    OrderRecipient.objects.bulk_create([
-        OrderRecipient(
-            order=order, name=recipient["full_name"], email=recipient["email"],
-            phone=recipient["phone"], card_type=recipient["card_type"], email_allocation=allocation,
-            profile_configuration=recipient.get("profile_configuration", "INDIVIDUAL"), repeat_source_id=recipient.get("repeat_source_id"), shared_group=recipient.get("shared_group", ""),
-        )
-        for recipient, allocation in zip(validated_recipients, allocations)
-        for _ in range(recipient.get("quantity", 1))
-    ])
+    create_order_recipients(order, validated_recipients, allocations, replacement=replacement)
     RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).delete()
-    onboarding.ensure_recipient_accounts(order)
+    if not replacement:
+        onboarding.ensure_recipient_accounts(order)
     Transaction.objects.create(order=order, amount=session.total, method=method, status=Order.PaymentStatus.PAID)
 
     if account_created:
@@ -821,6 +951,7 @@ def _fulfill(session, *, via, payment_ref=None):
     return account_created
 
 
+@retry_payment_write
 def fulfill_checkout(razorpay_order_id, razorpay_payment_id, *, via):
     """Razorpay: called by both the verify endpoint and the webhook; the row
     lock and the status check make retries/duplicates a no-op that returns
@@ -835,6 +966,7 @@ def fulfill_checkout(razorpay_order_id, razorpay_payment_id, *, via):
     return session, account_created
 
 
+@retry_payment_write
 def confirm_dummy_payment(checkout_id, *, amount_paise=None):
     """Temporary test payment for a DUMMY CheckoutSession. Re-checks that test
     payments are enabled and, when `amount_paise` is sent, that it equals the
@@ -863,7 +995,8 @@ def confirm_dummy_payment(checkout_id, *, amount_paise=None):
             raise CheckoutError("This checkout can no longer be paid. Please start again.", status=409)
         if amount_paise is not None and int(amount_paise) != session.amount_paise:
             raise CheckoutError("The order amount changed. Please review your order and try again.", errors={"code": "amount_mismatch"}, status=409)
-        if session.status == CheckoutSession.Status.CREATED and not RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).exists():
+        if (session.status == CheckoutSession.Status.CREATED and not session.replacement_for_id
+                and not RecipientEmailReservation.objects.filter(checkout_session_id=session.public_id).exists()):
             # Acquire under the same transaction/locks as fulfillment. Concurrent
             # summaries are harmless; only one independent allocation can commit.
             reserve_recipient_emails(session.public_id, session.recipients, session.email)

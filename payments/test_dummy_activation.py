@@ -27,7 +27,7 @@ from profiles.models import Profile
 from website_content.models import OrderCardProduct
 
 from .models import CheckoutSession, CheckoutVerification
-from .tests import _guest_payload
+from .tests import REVIEW_DETAILS, _guest_payload
 
 PASSWORD = "MyPass@123"
 ACTIVATION_SUBJECT = "Your VR's Gateway Customer Account Is Ready!"
@@ -589,7 +589,7 @@ class DummyPaymentActivationTests(APITestCase):
         _, first = self._buy(email="Regular@Example.com")
         _, second = self._buy(
             email="regular@example.com", product_id="PRD-NEXORA-GOOGLE-REVIEW",
-            recipients=[{"full_name": "Other Recipient", "email": "other.recipient@example.com", "phone": "+917700900123"}],
+            recipients=[{"full_name": "Other Recipient", "email": "other.recipient@example.com", "phone": "+917700900123", **REVIEW_DETAILS}],
         )
         self.assertEqual(User.objects.filter(email__iexact="regular@example.com").count(), 1)
         self.assertEqual(set(existing.orders.values_list("pk", flat=True)), {first["order_id"], second["order_id"]})
@@ -610,7 +610,7 @@ class DummyPaymentActivationTests(APITestCase):
         # the second purchase issues neither another email nor another link.
         _, second = self._buy(
             product_id="PRD-NEXORA-GOOGLE-REVIEW",
-            recipients=[{"full_name": "Second Recipient", "email": "second.recipient@example.com", "phone": "+917700900124"}],
+            recipients=[{"full_name": "Second Recipient", "email": "second.recipient@example.com", "phone": "+917700900124", **REVIEW_DETAILS}],
         )
         self.assertEqual(Order.objects.get(pk=second["order_id"]).customer, Order.objects.get(pk=first["order_id"]).customer)
         self.assertEqual(self._set_status(first["order_id"], "PROCESSING").data["data"]["activation_result"], "sent")

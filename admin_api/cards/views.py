@@ -10,7 +10,10 @@ from admin_api.permissions import IsAdminRole
 from common.pagination import StandardPagination
 from common.response import error, success
 from nfc_cards.models import NfcCard
-from nfc_cards.assignment import assignment_accounts, assignment_recipient, eligible_assignment_recipients, normalize_assignment_email
+from nfc_cards.assignment import (
+    assignment_accounts, assignment_recipient, eligible_assignment_recipients,
+    is_replacement_card, needs_replacement_programming, normalize_assignment_email,
+)
 from orders.models import Order, OrderRecipient
 from .inventory import CONFIGURATIONS, group_summaries, inventory_queryset, inventory_summary
 
@@ -113,6 +116,8 @@ class AdminCardListCreateView(APIView):
             if configuration not in CONFIGURATIONS:
                 return error("Choose a valid purchase configuration.", status=400)
             qs = qs.filter(configuration=configuration)
+        if request.query_params.get("purchase_type") == "REPLACEMENT":
+            qs = qs.filter(replaces_card_id__isnull=False)
         group_key = request.query_params.get("group_key", "").strip()
         if group_key:
             qs = qs.filter(group_key=group_key)
@@ -157,6 +162,8 @@ class AdminCardListCreateView(APIView):
         )
         if customer:
             _assign_paid_card(card, customer, data.get("recipient_id"))
+            if status_value != NfcCard.Status.ASSIGNED and is_replacement_card(card):
+                raise ValidationError({"status": "A replacement card starts as Assigned."})
             if status_value != card.status:
                 card.status = status_value
                 if status_value == NfcCard.Status.ACTIVE:
@@ -185,14 +192,21 @@ class AdminCardDetailView(APIView):
                 raise ValidationError({"customer_email": str(exc)}) from exc
             Order.objects.select_for_update().get(pk=recipient.order_id)
         card = NfcCard.objects.select_for_update().get(pk=card.pk)
+        if card.status == NfcCard.Status.LOST and data.get("status", card.status) != card.status:
+            return error("Use the dedicated Activate action to restore a recovered lost card.", status=409)
+        if (data.get("status") == NfcCard.Status.ACTIVE and card.status != NfcCard.Status.ACTIVE
+                and needs_replacement_programming(card)):
+            return error("Confirm programming before activating this replacement card.", status=409)
         linked = OrderRecipient.objects.filter(assigned_card=card).exists() or Order.objects.filter(assigned_card=card).exists()
         if (
-            (card.card_type == NfcCard.CardType.REVIEW and (card.user_id or card.assigned_on or linked) or card.programmed_at)
+            (card.card_type == NfcCard.CardType.REVIEW and (card.user_id or card.assigned_on or linked) or card.programmed_at or card.status == NfcCard.Status.LOST)
             and "uid" in data and data["uid"] != card.uid
         ):
             return error("An assigned card's UID cannot be changed because its NFC URL must stay the same.",
                          errors={"uid": ["Keep the existing UID to preserve the programmed NFC URL."]}, status=400)
         new_owner = _resolve_customer(data["customer_email"], existing_card=card, recipient_id=data.get("recipient_id")) if "customer_email" in data else card.user
+        if card.status == NfcCard.Status.LOST and (new_owner.pk if new_owner else None) != card.user_id:
+            return error("A lost card's owner cannot be changed.", status=409)
         if data.get("card_type", card.card_type) != card.card_type and (linked or card.user_id):
             return error("An assigned card's product cannot be changed.", status=400)
         if linked and ((new_owner.pk if new_owner else None) != card.user_id or data.get("status") == NfcCard.Status.UNASSIGNED):
@@ -204,6 +218,8 @@ class AdminCardDetailView(APIView):
                 card.card_type = data["card_type"]
                 card.save(update_fields=["card_type", "updated_at"])
             _assign_paid_card(card, new_owner, data.get("recipient_id"))
+            if data.get("status", card.status) != NfcCard.Status.ASSIGNED and is_replacement_card(card):
+                raise ValidationError({"status": "A replacement card starts as Assigned."})
 
         update_fields = []
         for field in ("uid", "serial_number", "card_type", "color", "status", "purchase_date", "notes"):
@@ -225,6 +241,11 @@ class AdminCardDetailView(APIView):
         card = NfcCard.objects.select_for_update().filter(pk=pk).first()
         if card is None:
             return error("Card not found.", status=404)
+        if card.status == NfcCard.Status.LOST:
+            return error("Lost cards are retained in the customer's card history.", status=409)
+        if (card.replacement_checkouts.exists() or Order.objects.filter(
+                Q(replacement_for=card) | Q(assigned_card=card, replacement_for__isnull=False)).exists()):
+            return error("This card is part of a replacement history and cannot be deleted.", status=409)
         card.delete()
         return success(message="Card deleted.")
 
@@ -262,12 +283,23 @@ class AdminCardActivateView(APIView):
 
     @transaction.atomic
     def post(self, request, pk):
+        from orders.models import lock_sqlite_order_writes
+        from orders.replacements import replacement_started
+
+        lock_sqlite_order_writes()
         card = NfcCard.objects.select_for_update().filter(pk=pk).first()
         if card is None:
             return error("Card not found.", status=404)
 
         if card.user_id is None:
             return error("Assign this card to a recipient before activation.", status=400)
+        if card.status == NfcCard.Status.LOST:
+            if request.data.get("restore_lost") is not True:
+                return error("Confirm that you recovered this lost card before restoring access.", status=409)
+            if replacement_started(card) or not card.user.is_active or card.user.recipient_activation_pending:
+                return error("This lost card cannot be restored while a replacement or account restriction exists.", status=409)
+        if card.status != NfcCard.Status.ACTIVE and needs_replacement_programming(card):
+            return error("Confirm programming before activating this replacement card.", status=409)
         card.status = NfcCard.Status.ACTIVE
         card.activated_on = card.activated_on or timezone.now()
         card.save(update_fields=["status", "activated_on", "updated_at"])
@@ -282,6 +314,8 @@ class AdminCardBlockView(APIView):
         card = NfcCard.objects.select_for_update().filter(pk=pk).first()
         if card is None:
             return error("Card not found.", status=404)
+        if card.status == NfcCard.Status.LOST:
+            return error("This lost card is already blocked from NFC access.", status=409)
 
         card.status = NfcCard.Status.BLOCKED
         card.save(update_fields=["status", "updated_at"])

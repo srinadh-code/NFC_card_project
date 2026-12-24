@@ -80,6 +80,7 @@ class OrderSerializer(serializers.ModelSerializer):
     address = serializers.SerializerMethodField()
     tracking = serializers.SerializerMethodField()
     assigned_card_id = serializers.IntegerField(read_only=True)
+    replacement = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -107,10 +108,16 @@ class OrderSerializer(serializers.ModelSerializer):
             "tracking",
             "tracking_token",
             "assigned_card_id",
+            "replacement",
             "delivery_phone",
             "placed_at",
         ]
         read_only_fields = fields
+
+    def get_replacement(self, obj):
+        from .replacements import replacement_order_details
+
+        return replacement_order_details(obj)
 
     def get_customer_name(self, obj):
         return obj.purchaser_name or obj.customer.full_name

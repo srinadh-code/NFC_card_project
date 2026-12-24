@@ -40,7 +40,7 @@ def with_card_configuration(cards):
     ).alias(
         _review_mode=Case(*[When(pk__in=ids, then=Value(mode)) for anchor, mode, ids in review_cards], default=None, output_field=CharField()),
         _purchase_configuration=Subquery(slot.values("profile_configuration")[:1]),
-        _repeat_source=Subquery(slot.values("repeat_source_id")[:1]),
+        _repeat_source=Subquery(slot.filter(order__replacement_for__isnull=True).values("repeat_source_id")[:1]),
     ).annotate(
         configuration=Case(
             When(user_id__isnull=True, then=Value("UNASSIGNED")),
@@ -60,6 +60,7 @@ def inventory_queryset():
     slot = _configuration_slot()
     historical = Order.objects.filter(assigned_card_id=OuterRef("pk"), customer_id=OuterRef("user_id"))
     return with_card_configuration(cards).annotate(
+        replaces_card_id=Subquery(historical.values("replacement_for_id")[:1], output_field=IntegerField()),
         order_id=Coalesce(Subquery(slot.values("order_id")[:1]), Subquery(historical.values("pk")[:1]), output_field=IntegerField()),
         order_number=Coalesce(Subquery(slot.values("order__order_number")[:1]), Subquery(historical.values("order_number")[:1])),
         group_key=Case(
@@ -75,6 +76,9 @@ def inventory_queryset():
 def inventory_summary(queryset):
     return queryset.aggregate(
         total=Count("pk"),
+        active=Count("pk", filter=Q(status=NfcCard.Status.ACTIVE)),
+        inactive=Count("pk", filter=Q(status=NfcCard.Status.INACTIVE)),
+        lost=Count("pk", filter=Q(status=NfcCard.Status.LOST)),
         individual=Count("pk", filter=Q(configuration="INDIVIDUAL")),
         shared=Count("pk", filter=Q(configuration="SHARED")),
         existing=Count("pk", filter=Q(configuration="EXISTING")),

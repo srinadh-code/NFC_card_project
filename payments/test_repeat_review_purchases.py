@@ -12,6 +12,7 @@ from customer_management.customer_cart.services import add_item
 from orders.models import Order, Transaction
 from payments import test_review_configurations as fixtures
 from payments.models import CheckoutSession
+from payments.tests import REVIEW_DETAILS
 from profiles.models import Profile
 
 
@@ -82,7 +83,9 @@ class RepeatReviewPurchaseTests(APITestCase):
                 line, = cart["items"]
                 self.assertEqual((line["qty"], line["card_type"], line["repeat_recipient"]["review_group_id"]),
                                  (selection["qty"], "REVIEW", origin.pk))
-                response = self.repeat_checkout(buyer, selection)
+                self.assertEqual((line["repeat_recipient"]["business_name"], line["repeat_recipient"]["google_review_url"]),
+                                 ("Restaurant", destination))
+                response = self.repeat_checkout(buyer, selection, [{"business_name": "Ignored", "google_review_url": "https://example.test/"}])
                 self.assertEqual(response.status_code, 201, response.data)
                 checkout = response.data["data"]
                 session = CheckoutSession.objects.get(public_id=checkout["checkout_id"])
@@ -156,7 +159,7 @@ class RepeatReviewPurchaseTests(APITestCase):
 
     def test_review_selection_requires_purchaser_and_original_paid_group(self):
         _, order = self.pay(self.payload())
-        order.recipients.update(profile=None)
+        order.recipients.update(profile=None, review_business_name="", review_url="")
         source, other_slot, *_ = order.recipients.all()
         buyer = order.customer
         selection = {"source_id": source.pk, "product_id": REVIEW_PRODUCT, "qty": 2}
@@ -192,6 +195,7 @@ class RepeatReviewPurchaseTests(APITestCase):
                 ("Shared Review Owner", "shared-review@example.com"),
             ]
         ])
+        payload["recipients"][-1].update(REVIEW_DETAILS)
         _, order = self.pay(payload)
         self.client.force_authenticate(order.customer)
         first, = self.client.get(reverse("repeat-purchase-orders")).data["data"]

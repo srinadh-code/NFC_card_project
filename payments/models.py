@@ -70,6 +70,10 @@ class CheckoutSession(models.Model):
     order = models.OneToOneField(
         "orders.Order", on_delete=models.SET_NULL, null=True, blank=True, related_name="checkout_session"
     )
+    replacement_for = models.ForeignKey(
+        "nfc_cards.NfcCard", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="replacement_checkouts",
+    )
     fulfilled_via = models.CharField(max_length=10, blank=True, default="")  # "verify" or "webhook"
     paid_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -77,6 +81,10 @@ class CheckoutSession(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(
+            fields=["replacement_for"], condition=models.Q(status="CREATED", replacement_for__isnull=False),
+            name="unique_live_replacement_checkout",
+        )]
 
     def __str__(self):
         return f"Checkout {self.public_id} ({self.status})"

@@ -12,4 +12,4 @@ class CustomerDashboardView(APIView):
 
     def get(self, request):
         data = services.get_dashboard(request.user)
-        return success(CustomerDashboardSerializer(data).data)
+        return success(CustomerDashboardSerializer(data, context={"card_details": data["card_details"]}).data)

@@ -52,7 +52,7 @@ def _profile_targets(order):
         for row in order.recipients.all()
         if row.profile_id and row.user_id and row.profile.user_id == row.user_id
         and (row.card_type in DIGITAL_CARD_TYPES or (not row.card_type and digital_only))
-        and row.profile_configuration == mode and not row.repeat_source_id
+        and row.profile_configuration == mode and (not row.repeat_source_id or order.replacement_for_id)
     }.values())
 
 
@@ -80,7 +80,9 @@ def order_navigation(orders):
     sources = _repeat_sources(orders)
     repeat_review_targets = {}
     for group in review_groups_from_orders([
-        order for order in orders if order.purchase_configuration == Configuration.EXISTING_REVIEW and order.review_inventory_eligible
+        order for order in orders if order.review_inventory_eligible and (
+            order.purchase_configuration == Configuration.EXISTING_REVIEW or (order.replacement_for_id and
+            order.purchase_configuration in (Configuration.INDIVIDUAL_REVIEW, Configuration.SHARED_REVIEW)))
     ]):
         anchor = group["anchor"]
         repeat_review_targets.setdefault(group["order"].pk, {})[anchor.pk] = {
@@ -96,7 +98,7 @@ def order_navigation(orders):
         elif configuration in (Configuration.INDIVIDUAL_PROFILE, Configuration.SHARED_PROFILE):
             targets[order.pk] = _profile_targets(order)
         elif configuration in (Configuration.INDIVIDUAL_REVIEW, Configuration.SHARED_REVIEW):
-            targets[order.pk] = _review_targets(order)
+            targets[order.pk] = list(repeat_review_targets.get(order.pk, {}).values()) if order.replacement_for_id else _review_targets(order)
         elif configuration == Configuration.EXISTING_REVIEW:
             targets[order.pk] = list(repeat_review_targets.get(order.pk, {}).values())
         else:
