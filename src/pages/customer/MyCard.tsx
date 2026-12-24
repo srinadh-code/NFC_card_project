@@ -1,6 +1,6 @@
 import { RepeatPurchasePermissions } from "@/components/purchaser/OrderMoreCards"
 import { useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
@@ -19,6 +19,7 @@ import {
   BookmarkCheck,
   Share2,
   Sparkles,
+  Star,
   Wifi,
   Zap,
 } from "lucide-react"
@@ -30,18 +31,30 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/admin/StatusBadge"
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog"
 import { StatCard } from "@/components/customer/StatCard"
 import { ErrorState } from "@/components/customer/ErrorState"
+import { ReplacementOrderDialog } from "@/components/customer/ReplacementOrderDialog"
 import { NfcCardFace } from "@/components/marketing/NfcCardShowcase"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import { useEnsuredProfile } from "@/hooks/use-ensured-profile"
 import { formatDate } from "@/lib/mock-api"
 import { orderStatusLabel } from "@/lib/order-status"
 import { downloadQrPng, shareOrCopyLink } from "@/components/customer/qr-utils"
-import { analyticsApi, nfcApi, ordersApi } from "@/lib/api"
+import { analyticsApi, ApiError, nfcApi, ordersApi } from "@/lib/api"
 import { customerOrderKeys } from "@/lib/customer-order-queries"
+import { customerCardsKey, refreshCustomerCards } from "@/lib/customer-card-queries"
+import { useGoogleReview } from "@/hooks/useGoogleReview"
+import type { CardReplacementProgress } from "@/types"
 
 const IN_PROGRESS_ORDER_STATUSES = ["PENDING", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY"]
+const REPLACEMENT_PROGRESS: Record<CardReplacementProgress["progress"], string> = {
+  AWAITING_ASSIGNMENT: "Replacement Ordered · Awaiting Assignment",
+  ASSIGNED: "Replacement Assigned · Awaiting Programming",
+  AWAITING_ACTIVATION: "Replacement Assigned · Awaiting Activation",
+  ACTIVE: "Replacement Active", INACTIVE: "Replacement Inactive", LOST: "Replacement Lost",
+  BLOCKED: "Replacement Blocked", CANCELLED: "Replacement Order Closed",
+}
 
 // Known demo UIDs seeded by `python manage.py seed_demo_cards` on the
 // backend — used only to prefill the manual-entry/"simulate scan" demo
@@ -66,39 +79,52 @@ function InfoRow({ icon: Icon, label, value, mono }: { icon: typeof Mail; label:
 export default function CustomerMyCard() {
   const customer = useCustomerAuthStore((s) => s.customer)
   const { profile } = useEnsuredProfile()
+  const access = useGoogleReview()
+  const digitalAccess = access.data?.digital_access === true
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedFilter = searchParams.get("type")
+  const filter = requestedFilter === "digital" || requestedFilter === "review" || requestedFilter === "lost" || requestedFilter === "replacement" ? requestedFilter : null
 
   const cardsQuery = useQuery({
-    queryKey: ["nfc-cards-mine"],
+    queryKey: customerCardsKey(customer?.id),
     queryFn: nfcApi.mine,
     enabled: Boolean(customer),
   })
-  const cards = (cardsQuery.data ?? []).filter((card) => card.cardType !== "Review")
+  const cards = cardsQuery.data ?? []
+  const digitalCards = cards.filter((card) => card.cardType !== "Review")
+  const reviewCards = cards.filter((card) => card.cardType === "Review")
 
   const ordersQuery = useQuery({
     queryKey: customerOrderKeys.page(customer?.id),
     queryFn: () => ordersApi.list(1),
-    enabled: Boolean(customer),
+    enabled: Boolean(customer) && digitalAccess,
   })
 
   const summaryQuery = useQuery({
     queryKey: ["customer-analytics-summary"],
     queryFn: analyticsApi.getSummary,
-    enabled: Boolean(customer),
+    enabled: Boolean(customer) && digitalAccess,
   })
 
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null)
-  const selectedCard = cards.find((c) => c.id === selectedCardId) ?? cards.find((c) => c.status === "Active") ?? cards[0]
+  const selectedCard = digitalCards.find((c) => c.id === selectedCardId)
+    ?? digitalCards.find((c) => c.status === "Active") ?? digitalCards.find((c) => c.status === "Assigned") ?? digitalCards[0]
   const activeCard = selectedCard?.status === "Active" ? selectedCard : null
-  const assignedCard = selectedCard?.status === "Assigned" ? selectedCard : null
+  const assignedCard = selectedCard?.status === "Assigned" && (selectedCard.purchaseType !== "REPLACEMENT" || selectedCard.programmedAt) ? selectedCard : null
   const processingOrder =
     (ordersQuery.data?.items ?? [])
-      .filter((o) => IN_PROGRESS_ORDER_STATUSES.includes(o.status))
+      .filter((order) => IN_PROGRESS_ORDER_STATUSES.includes(order.status)
+        && order.items.some((item) => item.card_type === "CUSTOM" || item.card_type === "WOODEN")
+        && (!order.recipients?.length || order.recipients.some((recipient) =>
+          String(recipient.user_id) === customer?.id && (recipient.card_type === "CUSTOM" || recipient.card_type === "WOODEN"))))
       .sort((a, b) => new Date(b.placed_at).getTime() - new Date(a.placed_at).getTime())[0] ?? null
 
   const [uid, setUid] = useState("")
   const [showManualEntry, setShowManualEntry] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [reportLostId, setReportLostId] = useState<string | null>(null)
+  const [replacementCardId, setReplacementCardId] = useState<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: (cardUid: string) => nfcApi.activate(cardUid),
@@ -106,7 +132,7 @@ export default function CustomerMyCard() {
       toast.success("Card activated successfully!")
       queryClient.invalidateQueries({ queryKey: ["profile-me"] })
       setUid("")
-      queryClient.invalidateQueries({ queryKey: ["nfc-cards-mine"] })
+      void refreshCustomerCards(queryClient, customer?.id)
     },
     onError: () => {
       toast.error("We couldn't find a card with that ID. Please check and try again.")
@@ -116,20 +142,30 @@ export default function CustomerMyCard() {
   const activateAssignedMutation = useMutation({
     mutationFn: (cardId: string) => nfcApi.activateAssigned(cardId),
     onSuccess: () => {
-      toast.success("Card activated successfully! Your profile is now live.")
+      toast.success("Card activated.")
       queryClient.invalidateQueries({ queryKey: ["profile-me"] })
-      queryClient.invalidateQueries({ queryKey: ["nfc-cards-mine"] })
+      return refreshCustomerCards(queryClient, customer?.id)
     },
-    onError: () => toast.error("Something went wrong activating your card. Please try again."),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not activate this card."),
   })
 
   const deactivateMutation = useMutation({
     mutationFn: (cardUid: string) => nfcApi.deactivate(cardUid),
     onSuccess: () => {
       toast.success("Card deactivated.")
-      queryClient.invalidateQueries({ queryKey: ["nfc-cards-mine"] })
+      return refreshCustomerCards(queryClient, customer?.id)
     },
-    onError: () => toast.error("Something went wrong deactivating your card. Please try again."),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not deactivate this card."),
+  })
+
+  const markLost = useMutation({
+    mutationFn: nfcApi.markLost,
+    onSuccess: async (_, cardId) => {
+      setSelectedCardId((selected) => selected === cardId ? null : selected)
+      await refreshCustomerCards(queryClient, customer?.id)
+      toast.success("Card reported lost. NFC access is blocked.")
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not report this card as lost."),
   })
 
   function handleUseDemoCard() {
@@ -197,16 +233,102 @@ export default function CustomerMyCard() {
     )
   }
 
-  const ownedCards = cards.length > 0 && <section className="rounded-xl border bg-card p-4">
-    <h2 className="mb-3 font-semibold">My NFC Cards ({cards.length})</h2>
-    <div className="space-y-2">{cards.map((card) => <div key={card.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-      <button type="button" onClick={() => setSelectedCardId(card.id)} className="text-left"><span className="block font-mono text-sm">{card.uid}</span><span className="text-xs text-muted-foreground">{card.serialNumber} · {card.status}</span></button>
-      {card.status === "Assigned" && <Button size="sm" disabled={activateAssignedMutation.isPending} onClick={() => activateAssignedMutation.mutate(card.id)}>Activate</Button>}
-      {card.status === "Active" && <Button size="sm" variant="outline" disabled={deactivateMutation.isPending} onClick={() => deactivateMutation.mutate(card.uid)}>Deactivate</Button>}
-      {card.status === "Inactive" && <Button size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate(card.uid)}>Reactivate</Button>}
-    </div>)}</div>
-    <p className="mt-3 text-xs text-muted-foreground">All your digital NFC cards use your profile. Each card can be managed independently.</p>
+  const activeCount = cards.filter((card) => card.status === "Active").length
+  const inactiveCount = cards.filter((card) => card.status === "Inactive").length
+  const lostCount = cards.filter((card) => card.status === "Lost").length
+  const replacementCount = cards.filter((card) => card.purchaseType === "REPLACEMENT").length
+  const cardActionPending = activateAssignedMutation.isPending || deactivateMutation.isPending || markLost.isPending
+  const cardSections = [
+    { key: "digital", label: "Digital Profile Cards", cards: digitalCards, icon: Nfc },
+    { key: "review", label: "Google Review Cards", cards: reviewCards, icon: Star },
+  ].filter((section) => filter !== "digital" && filter !== "review" || section.key === filter).map((section) => ({
+    ...section,
+    cards: section.cards.filter((card) => filter === "lost" ? card.status === "Lost" : filter === "replacement" ? card.purchaseType === "REPLACEMENT" : true),
+  }))
+  const ownedCards = <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-5" aria-labelledby="my-cards-title">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h1 id="my-cards-title" className="text-xl font-semibold">My Cards ({cards.length})</h1>
+      <div className="flex flex-wrap gap-2"><Badge variant="success">{activeCount} Active</Badge><Badge variant="secondary">{inactiveCount} Inactive</Badge><Badge variant="destructive">{lostCount} Lost</Badge></div>
+    </div>
+    <div className="flex flex-wrap gap-2" aria-label="Filter cards">
+      {[
+        { value: "", label: "All Cards", count: cards.length },
+        { value: "digital", label: "Digital Profile Cards", count: digitalCards.length },
+        { value: "review", label: "Google Review Cards", count: reviewCards.length },
+        { value: "lost", label: "Lost", count: lostCount },
+        { value: "replacement", label: "Replacement Cards", count: replacementCount },
+      ].map((option) => (
+        <Button key={option.value} size="sm" variant={(filter ?? "") === option.value ? "secondary" : "ghost"}
+          aria-pressed={(filter ?? "") === option.value}
+          onClick={() => setSearchParams(option.value ? { type: option.value } : {}, { replace: true })}>
+          {option.label} ({option.count})
+        </Button>
+      ))}
+    </div>
+    {cardSections.every((section) => !section.cards.length) && <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No cards have been assigned here yet.</p>}
+    {cardSections.filter((section) => section.cards.length > 0).map(({ key, label, cards: sectionCards, icon: Icon }) => (
+      <section key={key} aria-label={label} className="space-y-2">
+        <h2 className="font-semibold">{label} ({sectionCards.length})</h2>
+        {sectionCards.map((card) => (
+          <article key={card.id} className="rounded-xl border bg-background/50 p-3" aria-label={card.uid}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="rounded-lg bg-primary/10 p-2 text-primary"><Icon className="size-4" /></span>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="text-sm font-semibold">{key === "review" ? "Google Review Card" : card.cardType === "Wooden" ? "Wooden NFC Profile Card" : "NFC Profile Card"}</h3>
+                  {card.displayName && <p className="break-words text-sm text-muted-foreground">{card.displayName}</p>}
+                  <p className="break-all font-mono text-xs text-muted-foreground">{card.uid}</p>
+                  {(card.status === "Lost" || card.purchaseType === "REPLACEMENT") && <p className="text-xs text-muted-foreground">Card ID: {card.id}</p>}
+                  {card.orderNumber && <p className="text-xs text-muted-foreground">{card.status === "Lost" ? "Original Order: " : "Order "}{card.orderNumber}</p>}
+                  <div className="flex flex-wrap gap-1">
+                    {card.configuration && card.configuration !== "LEGACY" && <Badge variant="secondary">
+                      {card.configuration === "EXISTING" ? "Additional Card" : `${card.configuration === "SHARED" ? "Shared" : "Individual"} ${key === "review" ? "Review" : "Profile"}`}
+                    </Badge>}
+                    {card.purchaseType === "ORIGINAL" && <Badge variant="outline">Original Card</Badge>}
+                    {card.purchaseType === "REPLACEMENT" && <Badge variant="soft">Replacement Card</Badge>}
+                  </div>
+                  {card.replacesCardId && <p className="text-xs text-muted-foreground">Replaces Card #{card.replacesCardId}</p>}
+                </div>
+              </div>
+              <StatusBadge status={card.status} />
+            </div>
+            {card.status === "Lost" && <div className="mt-3 space-y-2 border-t pt-3 text-sm">
+              <p className="text-destructive">This card has been blocked because it was reported lost.</p>
+              {card.replacement ? <div className="space-y-1 text-muted-foreground">
+                <p>{REPLACEMENT_PROGRESS[card.replacement.progress]} · {card.replacement.order_number}</p>
+                {card.replacement.card_id && <p>Replaced by Card #{card.replacement.card_id}</p>}
+              </div> : card.canOrderReplacement ? <Button className="w-full" onClick={() => setReplacementCardId(card.id)}>Order Replacement Card</Button>
+                : <p className="text-muted-foreground">Contact support for help ordering a replacement.</p>}
+            </div>}
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              {key === "review"
+                ? <Button asChild size="sm" variant="ghost"><Link to={card.reviewGroupId ? `/google-review#review-${card.reviewGroupId}` : "/google-review"}>Manage Review</Link></Button>
+                : (card.status === "Active" || card.status === "Assigned") && <Button size="sm" variant="ghost" onClick={() => {
+                  setSelectedCardId(card.id)
+                  requestAnimationFrame(() => document.getElementById("profile-card-preview")?.scrollIntoView({ behavior: "smooth", block: "start" }))
+                }}>View card</Button>}
+              {(card.status === "Assigned" || card.status === "Inactive") && (card.purchaseType !== "REPLACEMENT" || card.programmedAt) && <Button size="sm" disabled={cardActionPending}
+                onClick={() => activateAssignedMutation.mutate(card.id)}>{card.status === "Inactive" ? "Reactivate" : "Activate"}</Button>}
+              {card.status === "Assigned" && card.purchaseType === "REPLACEMENT" && !card.programmedAt && <span className="text-sm text-muted-foreground">Awaiting Programming</span>}
+              {card.status === "Active" && <Button size="sm" variant="outline" disabled={cardActionPending}
+                className="border-destructive/40 text-destructive" onClick={() => deactivateMutation.mutate(card.uid)}>Deactivate</Button>}
+              {(card.status === "Active" || card.status === "Inactive" || card.status === "Assigned") && <Button size="sm" variant="outline" disabled={cardActionPending}
+                onClick={() => setReportLostId(card.id)}>Mark as Lost</Button>}
+            </div>
+          </article>
+        ))}
+      </section>
+    ))}
+    <ConfirmDialog open={Boolean(reportLostId)} onOpenChange={(open) => { if (!open) setReportLostId(null) }}
+      title="Report this card as lost?"
+      description="This will immediately block NFC access for this physical card. Your existing profile, review destination and other connected cards will remain unaffected."
+      confirmLabel="Confirm Lost Card" onConfirm={() => { if (reportLostId) markLost.mutate(reportLostId) }} />
+    {replacementCardId && <ReplacementOrderDialog cardId={replacementCardId} customerId={customer.id} onClose={() => setReplacementCardId(null)} />}
   </section>
+
+  if (filter === "review" || filter === "lost" || filter === "replacement" || !digitalAccess || (selectedCard && !activeCard && !assignedCard)) {
+    return <div className="mx-auto max-w-5xl space-y-5">{ownedCards}</div>
+  }
 
   if (activeCard) {
     return (
@@ -220,7 +342,7 @@ export default function CustomerMyCard() {
         </Alert>
 
         {/* Premium NFC card visual */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-brand-br p-6 text-white shadow-xl">
+        <div id="profile-card-preview" className="relative scroll-mt-20 overflow-hidden rounded-2xl bg-gradient-brand-br p-6 text-white shadow-xl">
           <div className="pointer-events-none absolute -right-10 -top-16 size-56 rounded-full bg-white/10 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-16 -left-10 size-48 rounded-full bg-white/10 blur-2xl" />
 
@@ -320,7 +442,7 @@ export default function CustomerMyCard() {
         {ownedCards}
         <RepeatPurchasePermissions />
         {/* Status banner */}
-        <div className="relative overflow-hidden rounded-[24px] bg-gradient-brand-br p-6 text-white shadow-glow-primary-lg sm:p-6">
+        <div id="profile-card-preview" className="relative scroll-mt-20 overflow-hidden rounded-[24px] bg-gradient-brand-br p-6 text-white shadow-glow-primary-lg sm:p-6">
           <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-white/10 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-20 left-1/4 size-56 rounded-full bg-white/10 blur-3xl" />
           <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">

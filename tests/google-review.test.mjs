@@ -29,6 +29,7 @@ before(async () => {
     name: "review-ui-test-boundaries", enforce: "pre",
     transform(code, id) {
       const path = id.replaceAll("\\", "/")
+      if (path.endsWith("/pages/customer/GoogleReview.tsx")) code = code.replace("const [editing, setEditing] = useState(false)", "const [editing, setEditing] = useState(Boolean(globalThis.__reviewEditorOpen))")
       if (path.endsWith("/pages/customer/GoogleReview.tsx")) return code.replace("useEffect, useState,", "useEffect, useState as actualUseState,").replace("useMutation, useQueryClient", "useMutation as actualUseMutation, useQueryClient") + `\nconst useState = initial => { const draft = [globalThis.__googleReviewDraft, globalThis.__googleReviewBusinessDraft].find(value => value && initial === value.saved); return actualUseState(draft ? draft.draft : initial); };\nconst useMutation = options => { const result = actualUseMutation(options); globalThis.__googleReviewMutationOptions?.push(options); return globalThis.__googleReviewMutationError ? { ...result, isError: true, error: globalThis.__googleReviewMutationError } : globalThis.__googleReviewMutationSuccess ? { ...result, isSuccess: true } : result; };`
       if (path.endsWith("/CardFormDialog.tsx")) return code.replace('"@/components/ui/dialog"', '"virtual:review-card-dialog-test"')
       if (path.endsWith("/ReviewCardProgrammingLink.tsx")) return code.replace("import { useEffect, useState }", "import { useEffect as actualUseEffect, useState as actualUseState }") + `\nconst useState = initial => globalThis.__programmingHooks ? [initial, () => {}] : actualUseState(initial);\nconst useEffect = (...args) => globalThis.__programmingHooks ? globalThis.__programmingHooks.push(args[0]) : actualUseEffect(...args);`
@@ -83,7 +84,7 @@ function signIn(id = 7, roles = ["RECIPIENT"]) {
   auth.useCustomerSessionStore.setState({ user, hydrated: true })
   Object.assign(auth.useCustomerSessionStore.getInitialState(), { user, hydrated: true })
 }
-beforeEach(() => { signIn(); delete globalThis.__googleReviewDraft; delete globalThis.__googleReviewMutationError; delete globalThis.__googleReviewBusinessDraft; delete globalThis.__googleReviewMutationOptions; delete globalThis.__googleReviewMutationSuccess; delete globalThis.__orderSuccessEffects; sharedQueryClient.clear(); globalThis.fetch = () => { throw new Error("Unexpected real request") } })
+beforeEach(() => { signIn(); delete globalThis.__reviewEditorOpen; delete globalThis.__googleReviewDraft; delete globalThis.__googleReviewMutationError; delete globalThis.__googleReviewBusinessDraft; delete globalThis.__googleReviewMutationOptions; delete globalThis.__googleReviewMutationSuccess; delete globalThis.__orderSuccessEffects; sharedQueryClient.clear(); globalThis.fetch = () => { throw new Error("Unexpected real request") } })
 
 function render(component, data, key = "7") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity }, mutations: { gcTime: 0 } } })
@@ -94,22 +95,38 @@ function render(component, data, key = "7") {
 }
 
 test("mixed product units retain their product identity and allow one email in each allocation family", () => {
-  const entries = [{ full_name: "Owner", email: " SAME@Example.com ", phone: "9876543210", card_type: "REVIEW", product_id: "tampered" }, { full_name: "Owner", email: "same@example.com", phone: "9876543210" }]
+  const entries = [{ full_name: "Owner", email: " SAME@Example.com ", phone: "9876543210", card_type: "REVIEW", product_id: "tampered" },
+    { full_name: "Owner", email: "same@example.com", phone: "9876543210", business_name: "Review Business", google_review_url: "https://www.google.com/maps?cid=10" }]
   const slots = associateRecipientProducts(entries, [{ productId: "custom", cardType: "Custom", qty: 1 }, { productId: "google-review", cardType: "Review", qty: 1 }])
   assert.deepEqual(slots.map(({ product_id, card_type }) => ({ product_id, card_type })), [{ product_id: "custom", card_type: "CUSTOM" }, { product_id: "google-review", card_type: "REVIEW" }])
   const result = validateRecipients(slots, 2, { indianMobilePhone: true })
   assert.equal(result.valid, true)
   assert.equal(result.recipients[0].email, "same@example.com")
+  assert.equal(result.recipients[0].business_name, undefined)
   assert.equal(result.recipients[1].product_id, "google-review")
-  for (const types of [["CUSTOM", "WOODEN"], ["REVIEW", "REVIEW"]]) {
-    assert.equal(validateRecipients(slots.map((value, index) => ({ ...value, card_type: types[index] })), 2).valid, false)
+  assert.equal(validateRecipients(slots.map((value, index) => ({ ...value, card_type: index ? "WOODEN" : "CUSTOM" })), 2).valid, false)
+})
+
+test("individual Review slots with one email validate independent business destinations", () => {
+  const base = { full_name: "Owner", email: "same@example.com", phone: "9876543210", card_type: "REVIEW", business_name: "Example Business" }
+  const urls = ["https://maps.app.goo.gl/Example", "https://search.google.com/local/writereview/?placeid=Example", "https://www.google.com/maps?cid=10"]
+  const entries = urls.map((google_review_url, index) => ({ ...base, business_name: `Business ${index + 1}`, google_review_url }))
+  assert.deepEqual(validateRecipients(entries, 3).recipients, entries)
+  assert.equal(validateRecipients(entries, 3).valid, true)
+  for (const invalid of ["", "https://maps.google.com.evil.example/maps?cid=1", "https://www.google.com/maps?destination=https://example.com", "http://maps.app.goo.gl/Example"]) {
+    const result = validateRecipients([{ ...base, business_name: "", google_review_url: invalid }], 1)
+    assert.equal(result.valid, false)
+    assert.ok(result.errors[0].business_name && result.errors[0].google_review_url)
   }
+  assert.equal(validateRecipients([{ ...entries[0], profile_configuration: "SHARED" }, entries[1]], 2).valid, true)
+  const contactOnly = { ...base, business_name: "", profile_configuration: "SHARED" }
+  assert.equal(validateRecipients([contactOnly], 1).valid, false)
 })
 
 test("review-only workspace shows real settings, pending physical assignment and measured opens", () => {
   const html = render(GoogleReview, workspace())
   assert.match(html, /Real Business/)
-  assert.match(html, /Google Maps business location URL/)
+  assert.match(html, /Edit Destination/)
   assert.match(html, /NFC link and QR code will appear automatically after a physical Google Review card is assigned/)
   assert.match(html, /NFC taps/)
   assert.match(html, /QR scans/)
@@ -119,19 +136,21 @@ test("review-only workspace shows real settings, pending physical assignment and
   assert.doesNotMatch(html, /Profile Templates|Google Review Card Active/)
 })
 
-test("shared workspace identifies the selected business group and saves only its destination", async (context) => {
-  const current = workspace({ group_id: "42", configuration: "SHARED", total_cards: 3,
-    groups: [{ id: "42", configuration: "SHARED", business_name: "Restaurant", order_number: "ORDER42", total_cards: 3 },
-      { id: "45", configuration: "SHARED", business_name: "Other business", order_number: "ORDER45", total_cards: 5 }] })
+test("authorized Review groups render together and save only the chosen destination", async (context) => {
+  const groups = [{ id: "42", configuration: "SHARED", business_name: "Restaurant", order_number: "ORDER42", total_cards: 3 },
+    { id: "45", configuration: "INDIVIDUAL", business_name: "Other business", order_number: "ORDER45", total_cards: 5 }]
+  const counts = { total: 0, active: 0, inactive: 0, awaiting_activation: 0 }
+  const current = workspace({ group_id: "42", groups, destinations: groups.map((group) => ({ ...workspace(), ...group, counts })) })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { gcTime: 0 } } })
   client.setQueryData(["google-review", "7"], current)
   context.after(() => { client.clear(); delete globalThis.__googleReviewMutationOptions })
   globalThis.__googleReviewMutationOptions = []
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(GoogleReview))))
-  assert.match(html, /id="review-group"/)
-  assert.match(html, /value="42" selected=""/)
+  assert.match(html, /id="review-42"/)
+  assert.match(html, /id="review-45"/)
   assert.match(html, /Other business/)
-  assert.match(html, /All cards in this shared review group use the same Google Review destination/)
+  assert.doesNotMatch(html, /<select/)
+  assert.equal((html.match(/Edit Destination/g) ?? []).length, 2)
   globalThis.fetch = async (url, options) => {
     assert.equal(JSON.parse(options.body).group_id, "42")
     return Response.json({ success: true, data: current })
@@ -161,6 +180,7 @@ test("QR actions require a saved destination and actual assigned card public URL
 })
 
 test("review validation displays the backend field explanation beside the URL and preserves saved settings", () => {
+  globalThis.__reviewEditorOpen = true
   const explanation = "Enter a valid Google Maps business location or Google review link."
   globalThis.__googleReviewMutationError = new api.ApiError("Invalid input.", 400, { google_review_url: [explanation] })
   const html = render(GoogleReview, workspace())
@@ -169,7 +189,7 @@ test("review validation displays the backend field explanation beside the URL an
   assert.match(html, /id="google-review-url-error"[^>]*role="alert"/)
   assert.doesNotMatch(html, />Invalid input\.</)
   assert.ok(html.includes(`href="${workspace().google_review_url}"`))
-  assert.match(html, /Google Maps → Share → Copy link/)
+  assert.match(html, /In Google Maps, choose Share/)
   assert.doesNotMatch(html, /Use the direct review link|listing does not open the review form/)
 })
 
@@ -197,7 +217,9 @@ test("buyer-only access never exposes a recipient settings form or another accou
 test("review-only navigation hides digital tools while dual and legacy owners retain them", () => {
   const onlyReview = render(CustomerSidebar, workspace())
   assert.match(onlyReview, /href="\/google-review"/)
-  for (const path of ["profile", "qr-code", "my-card", "services", "analytics"]) assert.doesNotMatch(onlyReview, new RegExp(`href="/${path}"`))
+  for (const path of ["profile", "qr-code", "services", "analytics"]) assert.doesNotMatch(onlyReview, new RegExp(`href="/${path}"`))
+  assert.match(onlyReview, /href="\/dashboard"/)
+  assert.match(onlyReview, /href="\/my-card"/)
   const dual = render(CustomerSidebar, workspace({ digital_access: true }))
   assert.match(dual, /href="\/profile"/)
   assert.match(dual, /href="\/google-review"/)
@@ -270,6 +292,7 @@ test("owner API saves through the existing authenticated endpoint and activation
 })
 
 test("saving and editing Maps business settings refreshes the saved destination while keeping the assigned NFC link", async (context) => {
+  globalThis.__reviewEditorOpen = true
   const stable = "https://nfc-card-project-peach.vercel.app/nfc/rv_unguessable-public-card-token"
   let current = workspace({ cards: [card({ programming_url: stable })], scan_url: stable, qr_url: stable })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity }, mutations: { gcTime: 0 } } })
@@ -302,16 +325,15 @@ test("saving and editing Maps business settings refreshes the saved destination 
     const html = draw()
     assert.ok(html.includes(`value="${name}"`))
     assert.ok(html.includes(`href="${saved}"`))
-    assert.match(html, /Saved Google Maps destination/)
+    assert.match(html, /Google Review Destination/)
     assert.match(html, /Review QR code/)
     assert.ok(html.includes(`>${stable}<`))
-    assert.match(html, /Business settings saved/)
     assert.doesNotMatch(html, /\?source=qr/)
     assert.equal(client.getQueryData(["google-review", "7"]).cards[0].programming_url, stable)
   }
   assert.deepEqual(submitted, [
-    { business_name: "My Maps Business", google_review_url: "https://maps.app.goo.gl/verified-business" },
-    { business_name: "New Business Address", google_review_url: "https://www.google.com/maps/place/New+Business+Address/" },
+    { group_id: "legacy", business_name: "My Maps Business", google_review_url: "https://maps.app.goo.gl/verified-business" },
+    { group_id: "legacy", business_name: "New Business Address", google_review_url: "https://www.google.com/maps/place/New+Business+Address/" },
   ])
 })
 
@@ -323,7 +345,8 @@ test("customer keeps the main QR code while admin retains the full NFC programmi
   } }))
   assert.ok(customer.includes(`>${stable}<`))
   for (const action of ["PNG", "SVG", "PDF", "Print", "Copy", "Share"]) assert.match(customer, new RegExp(`>${action}</button>`))
-  assert.doesNotMatch(customer, /Google Review NFC cards|Your Google Review NFC Link|Copy NFC URL|Open\/Test NFC URL|MyNFC|Download NFC QR|Open review card|SERIAL/)
+  assert.doesNotMatch(customer, /Google Review NFC cards|Your Google Review NFC Link|Copy NFC URL|Open\/Test NFC URL|MyNFC|Download NFC QR|Open review card/)
+  assert.match(customer, /REVIEW-SERIAL/)
   assert.match(admin, /Your Google Review NFC Link/)
   assert.ok(admin.includes(`value="${stable}"`))
   assert.ok(admin.includes(`href="${stable}"`))
@@ -398,6 +421,7 @@ test("paid-slot picker and inventory assignment preserve the purchased card type
 })
 
 test("saved destination stays clickable independently of an unsaved review URL draft", () => {
+  globalThis.__reviewEditorOpen = true
   const saved = workspace().google_review_url
   const draft = "https://search.google.com/local/writereview?placeid=UnsavedBusiness"
   globalThis.__googleReviewDraft = { saved, draft }
@@ -405,7 +429,7 @@ test("saved destination stays clickable independently of an unsaved review URL d
   assert.ok(html.includes(`value="${draft}"`))
   assert.ok(html.includes(`href="${saved}"`))
   assert.ok(!html.includes(`href="${draft}"`))
-  assert.match(html, /Saved Google Maps destination/)
+  assert.match(html, /Google Review Destination/)
   assert.match(html, /Copy destination/)
 })
 
@@ -575,17 +599,33 @@ test("account and transport badges distinguish queued, accepted, failed and unkn
   }
 })
 
-test("admin account list displays transport acceptance and queued outcomes without a sent or delivered claim", () => {
-  const base = { customer_id: 7, customer_name: "Owner", customer_email: "owner@example.com", customer_phone: "9876543210", email_verified_by_otp: true, phone_verified_by_otp: false, order_id: 500, order_number: "ORDER-500", order_status: "PROCESSING", account_created_at: "2026-11-15T10:00:00Z", account_status_display: "", password_set_at: null, email_attempts: 1, email_last_error: "", email_sent_at: "2026-11-15T10:01:00Z", credentials_issued_at: "2026-11-15T10:00:00Z", email_delivery_verified: false }
-  const rows = [{ ...base, id: 1, account_status: "EMAIL_QUEUED", email_status: "PENDING", email_delivery_status: "QUEUED" }, { ...base, id: 2, account_status: "EMAIL_SENT", email_status: "SENT", email_delivery_status: "ACCEPTED" }, { ...base, id: 3, account_status: "EMAIL_QUEUED", email_status: "PENDING", email_delivery_status: "UNVERIFIED" }]
+test("admin account list shows activation and concise email statuses with Resend for eligible pending accounts", () => {
+  const base = { customer_id: 7, customer_name: "Owner", customer_email: "owner@example.com", customer_phone: "9876543210", email_verified_by_otp: true, phone_verified_by_otp: false, order_id: 500, order_number: "ORDER-500", order_status: "PROCESSING", account_created_at: "2026-11-15T10:00:00Z", account_status_display: "", password_set_at: null, email_attempts: 1, email_last_error: "", credentials_issued_at: "2026-11-15T10:00:00Z", email_delivery_verified: false, email_delivery_status_display: "Verbose provider status" }
+  const cases = [
+    [{ account_status: "PENDING_PROCESSING", email_status: "PENDING", email_delivery_status: "NOT_QUEUED", credentials_issued_at: null }, "Pending Activation", "Not Sent", false],
+    [{ account_status: "EMAIL_QUEUED", email_status: "PENDING", email_delivery_status: "QUEUED" }, "Pending Activation", "Not Sent", false],
+    [{ account_status: "EMAIL_QUEUED", email_status: "PENDING", email_delivery_status: "UNVERIFIED" }, "Pending Activation", "Not Sent", false],
+    [{ account_status: "EMAIL_SENT", email_status: "SENT", email_delivery_status: "ACCEPTED" }, "Pending Activation", "Sent", true],
+    [{ account_status: "EMAIL_FAILED", email_status: "FAILED", email_delivery_status: "FAILED", email_last_error: "Provider error" }, "Pending Activation", "Failed", true],
+    [{ account_status: "EMAIL_FAILED", email_status: "FAILED", email_delivery_status: "BOUNCED" }, "Pending Activation", "Failed", true],
+    [{ account_status: "ACTIVATED", email_status: "SENT", email_delivery_status: "ACCEPTED", password_set_at: "2026-11-15T11:00:00Z" }, "Activated", "Sent", false],
+    [{ account_status: "EMAIL_SENT", email_status: "SENT" }, "Pending Activation", "Sent", true],
+  ]
+  const rows = cases.map(([row], index) => ({ ...base, ...row, id: index + 1 }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 0 } } })
   client.setQueryData(["admin-onboarding", 1, "", "ALL", "ALL"], { items: rows, pagination: { count: rows.length, num_pages: 1 } })
   try {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(AccountActivation))))
-    assert.match(html, /Email queued/)
-    assert.match(html, /Accepted by email service; delivery unverified/)
-    assert.match(html, /Outcome unverified/)
-    assert.doesNotMatch(html, /Activation Email Sent|>Email Sent<|Delivered/)
+    const renderedRows = [...html.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gs)].slice(1)
+    assert.equal(renderedRows.length, cases.length)
+    cases.forEach(([, accountLabel, emailLabel, canResend], index) => {
+      const cells = [...renderedRows[index][1].matchAll(/<td\b[^>]*>(.*?)<\/td>/gs)].map(([, cell]) => cell)
+      assert.match(cells[5], new RegExp(`>${accountLabel}</span>`))
+      assert.match(cells[6], new RegExp(`>${emailLabel}</span>`))
+      if (emailLabel === "Sent") assert.match(cells[6], /tabindex="0"/i)
+      assert.equal(cells[7].includes("Resend activation email to"), canResend)
+    })
+    assert.doesNotMatch(html, /Verbose provider status|Provider error|Delivered/)
   } finally { client.clear() }
 })
 

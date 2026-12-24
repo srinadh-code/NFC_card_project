@@ -2,18 +2,56 @@ import { useState } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Mail, Search } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TablePagination } from "@/components/admin/TablePagination"
-import { AccountStatusBadge, EmailDeliveryBadge } from "@/components/admin/AccountStatusBadge"
-import { ApiError, adminOnboardingApi } from "@/lib/api"
+import { ApiError, adminOnboardingApi, type ApiCustomerOnboarding, type EmailDeliveryStatus } from "@/lib/api"
 import { formatDate, formatDateTime } from "@/lib/mock-api"
 
 const PAGE_SIZE = 10
+
+const EMAIL_LABEL: Record<EmailDeliveryStatus, "Not Sent" | "Sent" | "Failed"> = {
+  NOT_QUEUED: "Not Sent",
+  QUEUED: "Not Sent",
+  ACCEPTED: "Sent",
+  FAILED: "Failed",
+  BOUNCED: "Failed",
+  UNVERIFIED: "Not Sent",
+}
+
+const LEGACY_EMAIL_STATUS = { PENDING: "NOT_QUEUED", SENT: "ACCEPTED", FAILED: "FAILED" } as const
+
+function ActivationEmailBadge({ row }: { row: ApiCustomerOnboarding }) {
+  const status = row.email_delivery_status ?? LEGACY_EMAIL_STATUS[row.email_status]
+  const label = EMAIL_LABEL[status]
+  const variant = label === "Failed" ? "destructive" : label === "Sent" ? "warning" : "secondary"
+
+  let details: string | undefined
+  if (status === "ACCEPTED") {
+    details = "The email service accepted the message. Delivery remains unverified."
+  } else if (status === "UNVERIFIED") {
+    details = "Email service acceptance is unverified. Check provider records before retrying."
+  } else if (label === "Failed" && row.email_last_error) {
+    details = `${row.email_attempts} attempts · ${row.email_last_error}`
+  }
+
+  if (!details) return <Badge variant={variant}>{label}</Badge>
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge variant={variant} tabIndex={0}>{label}</Badge>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs whitespace-normal wrap-break-word">{details}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 function titleCase(value: string | null) {
   if (!value) return "—"
@@ -97,9 +135,9 @@ export default function AdminAccountActivation() {
               <SelectContent>
                 <SelectItem value="ALL">All account statuses</SelectItem>
                 <SelectItem value="PENDING_PROCESSING">Pending Processing</SelectItem>
-                <SelectItem value="EMAIL_QUEUED">Email queued</SelectItem>
-                <SelectItem value="EMAIL_SENT">Email accepted; delivery unverified</SelectItem>
-                <SelectItem value="ACTIVATED">Account Activated</SelectItem>
+                <SelectItem value="EMAIL_QUEUED">Email Queued</SelectItem>
+                <SelectItem value="EMAIL_SENT">Email Sent</SelectItem>
+                <SelectItem value="ACTIVATED">Activated</SelectItem>
               </SelectContent>
             </Select>
             <Select value={emailStatus} onValueChange={(v) => { setEmailStatus(v); setPage(1) }}>
@@ -108,9 +146,9 @@ export default function AdminAccountActivation() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All email statuses</SelectItem>
-                <SelectItem value="SENT">Accepted; delivery unverified</SelectItem>
-                <SelectItem value="FAILED">Email Failed</SelectItem>
-                <SelectItem value="PENDING">Email Pending</SelectItem>
+                <SelectItem value="SENT">Sent</SelectItem>
+                <SelectItem value="FAILED">Failed</SelectItem>
+                <SelectItem value="PENDING">Not Sent</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -161,22 +199,15 @@ export default function AdminAccountActivation() {
                       </TableCell>
                       <TableCell className="text-muted-foreground">{formatDate(r.account_created_at)}</TableCell>
                       <TableCell>
-                        <AccountStatusBadge status={r.account_status} />
+                        <Badge variant={r.account_status === "ACTIVATED" ? "success" : "secondary"}>
+                          {r.account_status === "ACTIVATED" ? "Activated" : "Pending Activation"}
+                        </Badge>
                         {r.account_status === "ACTIVATED" && r.password_set_at && (
                           <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(r.password_set_at)}</p>
                         )}
                       </TableCell>
                       <TableCell>
-                        {r.credentials_issued_at ? (
-                          <EmailDeliveryBadge status={r.email_delivery_status ?? (r.email_status === "SENT" ? "ACCEPTED" : r.email_status === "FAILED" ? "FAILED" : "QUEUED")} label={r.email_delivery_status_display} />
-                        ) : (
-                          <span className="text-xs text-muted-foreground">No setup email has been queued.</span>
-                        )}
-                        {r.email_status === "FAILED" && r.email_last_error && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {r.email_attempts} attempts · {r.email_last_error}
-                          </p>
-                        )}
+                        <ActivationEmailBadge row={r} />
                       </TableCell>
                       <TableCell className="text-right">
                         {r.account_status === "EMAIL_SENT" || r.account_status === "EMAIL_FAILED" ? (

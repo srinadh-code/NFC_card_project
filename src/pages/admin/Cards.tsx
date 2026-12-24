@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -80,6 +81,7 @@ export default function AdminCards() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<NfcCard | null>(null)
   const [deleting, setDeleting] = useState<NfcCard | null>(null)
+  const [restoring, setRestoring] = useState<NfcCard | null>(null)
   const [assigning, setAssigning] = useState<NfcCard | null>(null)
   const [assignEmail, setAssignEmail] = useState("")
   const [assignRecipientId, setAssignRecipientId] = useState<number | undefined>()
@@ -195,7 +197,7 @@ export default function AdminCards() {
   })
 
   const activateMutation = useMutation({
-    mutationFn: (id: string) => adminNfcApi.activate(id),
+    mutationFn: (card: NfcCard) => adminNfcApi.activate(card.id, card.status === "Lost"),
     onSuccess: () => {
       invalidate()
       toast.success("Card activated.")
@@ -241,7 +243,9 @@ export default function AdminCards() {
       </TableCell>
       <TableCell>{c.customerName ?? "Unassigned"}</TableCell>
       <TableCell className="text-muted-foreground">{c.customerEmail || "—"}</TableCell>
-      <TableCell>{INVENTORY_CONFIGURATION_LABELS[c.configuration ?? "LEGACY"]}</TableCell>
+      <TableCell>{INVENTORY_CONFIGURATION_LABELS[c.configuration ?? "LEGACY"]}
+        {c.replacesCardId && <div className="mt-1 space-y-1"><Badge variant="soft">Replacement Card</Badge><p className="text-xs text-muted-foreground">Replaces Card #{c.replacesCardId}</p></div>}
+      </TableCell>
       <TableCell>{c.profileId ? `#${c.profileId}` : "\u2014"}</TableCell>
       <TableCell>
         <StatusBadge status={c.status} />
@@ -266,8 +270,8 @@ export default function AdminCards() {
               <Eye /> View / Edit
             </DropdownMenuItem>
             {c.status !== "Active" && (
-              <DropdownMenuItem onClick={() => activateMutation.mutate(c.id)}>
-                <Zap /> Activate
+              <DropdownMenuItem onClick={() => c.status === "Lost" ? setRestoring(c) : activateMutation.mutate(c)}>
+                <Zap /> {c.status === "Lost" ? "Restore Recovered Card" : "Activate"}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
@@ -286,7 +290,7 @@ export default function AdminCards() {
               setExpanded((previous) => new Set(previous).add(c.groupKey!))
             }}><Users /> View Profile Group</DropdownMenuItem>}
             <DropdownMenuSeparator />
-            {c.status !== "Blocked" && (
+            {c.status !== "Blocked" && c.status !== "Lost" && (
               <DropdownMenuItem onClick={() => blockMutation.mutate(c.id)}>
                 <Ban /> Block
               </DropdownMenuItem>
@@ -296,9 +300,9 @@ export default function AdminCards() {
                 <MapPinOff /> Mark Lost
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}>
+            {c.status !== "Lost" && !c.replacesCardId && <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}>
               <Trash2 /> Delete
-            </DropdownMenuItem>
+            </DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </TableCell>
@@ -338,6 +342,11 @@ export default function AdminCards() {
           <span className="block text-sm text-muted-foreground">{item.label}</span><span className="mt-1 block text-2xl font-semibold">{item.count ?? "\u2014"}</span>
         </button>)}
       </div>
+      <div className="flex flex-wrap gap-2">
+        <Badge variant="success">{summary?.active ?? "—"} Active</Badge>
+        <Badge variant="secondary">{summary?.inactive ?? "—"} Inactive</Badge>
+        <Badge variant="destructive">{summary?.lost ?? "—"} Lost</Badge>
+      </div>
 
       <Card>
         <CardContent className="flex flex-col gap-4">
@@ -353,7 +362,7 @@ export default function AdminCards() {
             </div>
             <Select value={configuration} onValueChange={(value) => chooseConfiguration(value as InventoryConfigurationFilter)}>
               <SelectTrigger className="w-full sm:w-56" aria-label="Filter purchase configuration"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="All">All Configurations</SelectItem><SelectItem value="REVIEW">Google Review Cards</SelectItem>{Object.entries(INVENTORY_CONFIGURATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+              <SelectContent><SelectItem value="All">All Configurations</SelectItem><SelectItem value="REVIEW">Google Review Cards</SelectItem><SelectItem value="REPLACEMENT">Replacement Cards</SelectItem>{Object.entries(INVENTORY_CONFIGURATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
             </Select>
             <Select
               value={statusFilter}
@@ -439,6 +448,9 @@ export default function AdminCards() {
         description={`Are you sure you want to delete card ${deleting?.id}? This action cannot be undone.`}
         onConfirm={() => deleting && deleteMutation.mutate(deleting.id)}
       />
+      <ConfirmDialog open={!!restoring} onOpenChange={(open) => { if (!open) setRestoring(null) }}
+        title="Restore this recovered card?" description="Confirm you have recovered the physical card. Restoring it enables public NFC access again."
+        confirmLabel="Restore Card" destructive={false} onConfirm={() => { if (restoring) activateMutation.mutate(restoring) }} />
 
       <Dialog open={!!assigning} onOpenChange={(open) => !open && setAssigning(null)}>
         <DialogContent className="sm:max-w-sm">

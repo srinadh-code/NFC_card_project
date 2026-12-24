@@ -202,9 +202,9 @@ function App() {
           <Route element={<CustomerLayout />}>
             <Route path="/google-review" element={<GoogleReview />} />
             <Route element={<ProtectedRoute role="CUSTOMER" requireRecipient />}>
-              <Route element={<DigitalProductRoute />}>
               <Route path="/dashboard" element={<CustomerDashboard />} />
               <Route path="/my-card" element={<CustomerMyCard />} />
+              <Route element={<DigitalProductRoute />}>
               <Route path="/profile" element={<CustomerProfile />} />
               <Route path="/services" element={<CustomerServices />} />
               <Route path="/social-links" element={<CustomerSocialLinks />} />

@@ -39,6 +39,7 @@ export function useCheckoutCart() {
   return selection ? {
     ...normal,
     existingProfilePurchase: purchase,
+    replacement: data ? quote.data?.replacement : undefined,
     availableOffers: quote.data?.offers,
     offersLoading: quote.isFetching,
     lines,
@@ -59,5 +60,5 @@ export function useCheckoutCart() {
     isApplyingPromo: applying,
     isApplyingOffer: applying,
     clearCart: () => {},
-  } : { ...normal, existingProfilePurchase: undefined, availableOffers: undefined, offersLoading: false }
+  } : { ...normal, existingProfilePurchase: undefined, replacement: undefined, availableOffers: undefined, offersLoading: false }
 }

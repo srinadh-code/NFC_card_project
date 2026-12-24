@@ -2,6 +2,8 @@
 // This is the single source of truth for shapes used across the public site,
 // admin portal and customer portal so a future Django backend can map 1:1.
 
+import type { RepeatRecipient } from "@/lib/checkout-recipients"
+
 export type CustomerStatus = "Active" | "Inactive"
 // "Assigned" = admin has linked this card to a customer but they haven't
 // tapped "Activate" yet (card is physically with them, not yet live).
@@ -59,12 +61,35 @@ export interface Customer {
   totalTaps: number
 }
 
+export interface ReplacementCardDetails {
+  card_id: number
+  uid: string
+  card_type: string
+  status: string
+  original_order_number?: string
+  display_name?: string
+  configuration?: "INDIVIDUAL" | "SHARED"
+}
+
+export interface CardReplacementProgress {
+  order_number: string
+  card_id: number | null
+  progress: "AWAITING_ASSIGNMENT" | "ASSIGNED" | "AWAITING_ACTIVATION" | "ACTIVE" | "INACTIVE" | "LOST" | "BLOCKED" | "CANCELLED"
+}
+
 export interface NfcCard {
   profileId?: string | null
   configuration?: "INDIVIDUAL" | "SHARED" | "EXISTING" | "UNASSIGNED" | "NOT_APPLICABLE" | "LEGACY" | "REVIEW_INDIVIDUAL" | "REVIEW_SHARED"
   groupKey?: string
   orderId?: string | null
   orderNumber?: string | null
+  displayName?: string
+  reviewGroupId?: string
+  purchaseType?: "ORIGINAL" | "ADDITIONAL" | "REPLACEMENT"
+  replacesCardId?: number | null
+  canOrderReplacement?: boolean
+  replacement?: CardReplacementProgress
+  programmedAt?: string | null
   id: string // NFC1001
   uid: string // 04AABBCC0001
   serialNumber: string
@@ -167,6 +192,7 @@ export interface Order {
   // only in the moment before a fresh order's first save (never null once
   // it comes back from any real API response).
   orderNumber: string | null
+  replacement?: ReplacementCardDetails | null
   customerId: string
   customerName: string
   customerEmail: string
@@ -373,7 +399,7 @@ export interface Product {
 
 export interface CartLine {
   repeatSourceId?: number
-  repeatRecipient?: { full_name: string; email: string; phone: string; profile_id?: number; review_group_id?: number; profile_name: string; previous_order: string } | null
+  repeatRecipient?: RepeatRecipient | null
   profileConfiguration?: "INDIVIDUAL" | "SHARED"
   lineId: string
   productId: string

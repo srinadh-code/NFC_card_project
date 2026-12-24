@@ -42,7 +42,7 @@ before(async () => {
       return code.replace('import { useCustomerAuthStore } from "@/store/auth-store"',
         'const useCustomerAuthStore = (select) => select({ customer: { id: "repeat-buyer", name: "Existing Owner", email: "owner@example.com", phone: "9876543210" } })')
         .replace('import { useCheckoutCart } from "@/hooks/useCheckoutCart"',
-          'const useCheckoutCart = () => ({ lines: globalThis.__repeatCheckoutLines, subtotal: () => 1000, total: () => 1000, isLoading: false })')
+          'const useCheckoutCart = () => ({ lines: globalThis.__repeatCheckoutLines, subtotal: () => 1000, total: () => 1000, isLoading: false, ...globalThis.__replacementCheckoutFixture })')
     },
   }] })
   Checkout = (await vite.ssrLoadModule("/src/pages/public/Checkout.tsx")).default
@@ -104,6 +104,27 @@ test("field validation errors are visible on the correct recipient", () => {
   assert.ok(html.includes("Enter a valid email address."))
   assert.ok(html.includes("Phone Number is required."))
   assert.equal((html.match(/aria-invalid="true"/g) ?? []).length, 2)
+})
+
+test("Review business fields follow individual and shared recipient slots", () => {
+  const contact = { full_name: "Owner", email: "owner@example.com", phone: "9876543210", card_type: "REVIEW" }
+  const individual = render(3, Array.from({ length: 3 }, () => contact), [{}, {}, { google_review_url: "Enter a valid link." }])
+  assert.equal((individual.match(/id="review-business-name-/g) ?? []).length, 3)
+  assert.equal((individual.match(/type="url"/g) ?? []).length, 3)
+  assert.match(individual, /review-destination-error-2/)
+  const shared = render(2, [{ ...contact, profile_configuration: "SHARED", quantity: 5 }, { ...contact, card_type: "CUSTOM" }])
+  assert.match(shared, /Shared Business Details.*5.*cards/)
+  assert.equal((shared.match(/type="url"/g) ?? []).length, 1)
+  assert.match(shared, /Open Google Maps, search for your business, select Share, copy the link and paste it here/)
+})
+
+test("existing Review destinations are visible without editable business fields", () => {
+  const contact = { full_name: "Owner", email: "owner@example.com", phone: "9876543210", card_type: "REVIEW", repeat_source_id: 9 }
+  const configured = render(1, [{ ...contact, business_name: "Saved Business", google_review_url: "https://www.google.com/maps?cid=10" }])
+  assert.match(configured, /Saved Business/)
+  assert.match(configured, /google\.com\/maps\?cid=10/)
+  assert.doesNotMatch(configured, /type="url"/)
+  assert.match(render(1, [contact]), /configure a Google Review destination before programming verification/)
 })
 
 test("recipient warning and not-checked email state are shown", () => {
@@ -313,5 +334,26 @@ test("signed-in repeat checkout renders one existing recipient and enables Pay N
   } finally {
     client.clear()
     delete globalThis.__repeatCheckoutLines
+  }
+})
+
+test("replacement checkout shows the server-owned card and skips recipient forms and availability checks", () => {
+  const client = new QueryClient()
+  client.setQueryData(["payments-config"], { dummy_enabled: true })
+  globalThis.__repeatCheckoutLines = [{ lineId: "replacement", productId: "PRD-NEXORA-CUSTOM", cardType: "Custom",
+    name: "Custom NFC Card", qty: 1, price: 500, profileConfiguration: "SHARED" }]
+  globalThis.__replacementCheckoutFixture = {
+    existingProfilePurchase: { replacement_card_id: 58 }, replacement: { card_id: 58, display_name: "Existing Owner" },
+  }
+  try {
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(Checkout))))
+    assert.match(html, /Replacing Card #58 for Existing Owner/)
+    assert.match(html, /Replacement Card/)
+    assert.doesNotMatch(html, /bulk-recipient-|Check Recipient Details/)
+    assert.doesNotMatch(html.match(/<button[^>]*>Pay Now<\/button>/)[0], /\bdisabled=""/)
+  } finally {
+    client.clear()
+    delete globalThis.__repeatCheckoutLines
+    delete globalThis.__replacementCheckoutFixture
   }
 })

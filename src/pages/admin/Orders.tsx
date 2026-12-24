@@ -27,6 +27,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { StatusBadge } from "@/components/admin/StatusBadge"
+import { Badge } from "@/components/ui/badge"
+import { OrderReplacementDetails } from "@/components/admin/OrderReplacementDetails"
 import { PurchaseConfigurationBreakdown, purchaseConfigurationQuantities, purchaseConfigurations } from "@/components/admin/PurchaseConfigurationBadge"
 import { OrderConfigurationAction } from "@/components/admin/OrderConfigurationAction"
 import { AccountStatusBadge, EmailDeliveryBadge } from "@/components/admin/AccountStatusBadge"
@@ -375,7 +377,9 @@ export default function AdminOrders() {
                     const rowWindow = estimateDeliveryWindow(o)
                     return (
                     <TableRow key={o.id}>
-                      <TableCell className="font-mono text-xs font-medium">{o.orderNumber ?? o.id}</TableCell>
+                      <TableCell className="font-mono text-xs font-medium">{o.orderNumber ?? o.id}
+                        {o.replacement && <div className="mt-1 font-sans"><Badge variant="warning">Replacement Card</Badge></div>}
+                      </TableCell>
                       <TableCell>{o.customerName}</TableCell>
                       <TableCell className="text-muted-foreground">{o.customerPhone || "—"}</TableCell>
                       <TableCell className="text-muted-foreground">{o.customerEmail}</TableCell>
@@ -407,14 +411,14 @@ export default function AdminOrders() {
                           <Button variant="ghost" size="sm" onClick={() => viewOrder(o.id)}>
                             <Eye /> View
                           </Button>
-                          <Button
+                          {o.replacement && canAssign(o) ? <Button asChild variant="ghost" size="sm"><Link to={`/admin/cards?assign=1&order=${o.id}`}><Nfc /> Assign Replacement Card</Link></Button> : <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => openAssignment(o)}
                             disabled={!canAssign(o)}
                           >
                             <Nfc /> {!o.recipients?.length && o.assignedCardId ? "Reassign" : "Assign Card"}
-                          </Button>
+                          </Button>}
                           {o.status !== "Delivered" && o.status !== "Completed" && o.status !== "Cancelled" && (
                             <Button
                               variant="ghost"
@@ -477,6 +481,7 @@ export default function AdminOrders() {
               </SheetHeader>
 
               <div className="flex flex-col gap-5 px-4 pb-4">
+                {viewing.replacement && <OrderReplacementDetails replacement={viewing.replacement} remaining={viewing.assignedCardId ? 0 : 1} />}
                 {viewing.purchaseConfiguration === "MIXED" && (
                   <section aria-label="Configuration breakdown" className="space-y-2 rounded-lg border p-3 text-sm">
                     <h3 className="font-medium">Configuration breakdown</h3>
@@ -537,7 +542,7 @@ export default function AdminOrders() {
                   {fulfilment.data && <p className="text-xs text-muted-foreground">Remaining to assign: {fulfilment.data.remaining} · Programmed and tested: {fulfilment.data.programmed} · Programming remaining: {fulfilment.data.programming_remaining}</p>}
                   {viewing.items.length === 1 && viewing.items[0].cardType === "Review" && !viewing.recipients?.length && canAssign(viewing)
                     ? <Button variant="outline" size="sm" onClick={() => openAssignment(viewing)}>Assign Review Inventory Card</Button>
-                    : <Button asChild variant="outline" size="sm"><Link to={`/admin/cards?assign=1&order=${viewing.id}`}>Manage NFC Card Assignment</Link></Button>}
+                    : <Button asChild variant="outline" size="sm"><Link to={`/admin/cards?assign=1&order=${viewing.id}`}>{viewing.replacement && !viewing.assignedCardId ? "Assign Replacement Card" : "Manage NFC Card Assignment"}</Link></Button>}
                   {fulfilment.isError && <Button variant="outline" size="sm" onClick={() => fulfilment.refetch()}>Retry programming details</Button>}
                   {fulfilment.data && <AssignedCardsProgramming cards={fulfilment.data.groups.flatMap((group) => group.slots.flatMap((slot) => slot.card ? [slot.card] : []))} />}
                 </div>

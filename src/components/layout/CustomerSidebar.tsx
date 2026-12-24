@@ -18,7 +18,7 @@ import {
   UserCircle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { useCustomerAuthStore, useIsPurchaser } from "@/store/auth-store"
+import { useCustomerAuthStore, useIsPurchaser, useIsRecipient } from "@/store/auth-store"
 import { useGoogleReview } from "@/hooks/useGoogleReview"
 import { SidebarBranding } from "@/components/layout/SidebarBranding"
 
@@ -26,7 +26,7 @@ import { SidebarBranding } from "@/components/layout/SidebarBranding"
 // purchaser-only account (the routes themselves are guarded in App.tsx).
 const NAV_ITEMS = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, recipientOnly: true },
-  { to: "/my-card", label: "My Card", icon: CreditCard, recipientOnly: true },
+  { to: "/my-card", label: "My Cards", icon: CreditCard, recipientOnly: true },
   { to: "/profile", label: "My Profile", icon: UserCircle, recipientOnly: true },
   { to: "/services", label: "Services", icon: Briefcase, recipientOnly: true },
   { to: "/social-links", label: "Social Links", icon: Link2, recipientOnly: true },
@@ -50,7 +50,11 @@ export function CustomerSidebar({ onNavigate }: CustomerSidebarProps) {
   const access = useGoogleReview()
   // Same login, second dashboard — for accounts that also bought cards.
   const isPurchaser = useIsPurchaser()
-  const navItems = NAV_ITEMS.filter((item) => access.data?.digital_access || !("recipientOnly" in item && item.recipientOnly))
+  const isRecipient = useIsRecipient()
+  const navItems = NAV_ITEMS.filter((item) => {
+    if (item.to === "/dashboard" || item.to === "/my-card") return isRecipient
+    return access.data?.digital_access || !("recipientOnly" in item && item.recipientOnly)
+  })
 
   return (
     <div className="dashboard-sidebar flex h-full flex-col text-sidebar-foreground">

@@ -1,3 +1,5 @@
+import { safeNfcDestination } from "./nfc-destination.ts"
+
 /** Shared checkout rules for card quantities and recipient contact snapshots. */
 export const MAX_CARD_QTY = 10
 export type CheckoutCardType = "CUSTOM" | "WOODEN" | "REVIEW"
@@ -12,19 +14,52 @@ export interface CheckoutRecipient {
   phone: string
   card_type?: CheckoutCardType
   product_id?: string
+  business_name?: string
+  google_review_url?: string
+}
+
+export interface RepeatRecipient {
+  full_name: string; email: string; phone: string; profile_id?: number; review_group_id?: number;
+  profile_name: string; previous_order: string; business_name?: string; google_review_url?: string;
 }
 
 export function recipientAllocationFamily(cardType?: string): "DIGITAL" | "REVIEW" {
   return cardType === "REVIEW" ? "REVIEW" : "DIGITAL"
 }
 
+type RecipientEmailSlot = Pick<CheckoutRecipient, "email" | "card_type" | "repeat_source_id">
+
+export function hasDuplicateRecipientEmail(recipients: RecipientEmailSlot[], index: number) {
+  const recipient = recipients[index]
+  const email = recipient.email.trim().toLowerCase()
+  const family = recipientAllocationFamily(recipient.card_type)
+  const newReview = (slot: RecipientEmailSlot) => slot.card_type === "REVIEW" && !slot.repeat_source_id
+  return Boolean(email && recipients.some((other, slot) => slot !== index
+    && other.email.trim().toLowerCase() === email && recipientAllocationFamily(other.card_type) === family
+    && !(newReview(recipient) && newReview(other))))
+}
+
+function validReviewUrl(value: string) {
+  if (value.length > 2048 || /[\x00-\x20\x7f\\#]/.test(value)) return false
+  if (!/^https:\/\/(?:maps\.app\.goo\.gl|g\.page|maps\.google\.com|www\.google\.com|search\.google\.com)\//i.test(value)) return false
+  const url = new URL(value)
+  if (url.hostname === "maps.app.goo.gl" || url.hostname === "g.page") {
+    return /^\/(?:r\/)?[A-Za-z0-9_-]+(?:\/review)?\/?$/.test(url.pathname)
+  }
+  if (url.hostname === "search.google.com" && url.pathname === "/local/writereview/") url.pathname = "/local/writereview"
+  return Boolean(safeNfcDestination(url.href, "https://checkout.invalid"))
+}
+
 /** Match each contact slot to a real cart unit; the server verifies this association. */
 export function associateRecipientProducts(
   recipients: CheckoutRecipient[],
-  lines: { productId: string; cardType: string; qty: number; repeatSourceId?: number; repeatRecipient?: { full_name: string; email: string; phone: string } | null; profileConfiguration?: "INDIVIDUAL" | "SHARED" }[],
+  lines: { productId: string; cardType: string; qty: number; repeatSourceId?: number; repeatRecipient?: Pick<RepeatRecipient, "full_name" | "email" | "phone" | "business_name" | "google_review_url"> | null; profileConfiguration?: "INDIVIDUAL" | "SHARED" }[],
 ): CheckoutRecipient[] {
   const slots = lines.flatMap((line) => Array.from({ length: Math.max(0, Math.min(MAX_CARD_QTY, line.profileConfiguration === "SHARED" ? 1 : line.qty)) }, () => ({
     ...(line.repeatRecipient ?? {}), repeat_source_id: line.repeatSourceId,
+    ...(line.repeatSourceId && line.cardType.toUpperCase() === "REVIEW" ? {
+      business_name: line.repeatRecipient?.business_name ?? "", google_review_url: line.repeatRecipient?.google_review_url ?? "",
+    } : {}),
     profile_configuration: line.profileConfiguration ?? "INDIVIDUAL", quantity: line.profileConfiguration === "SHARED" ? line.qty : 1,
     product_id: line.productId, card_type: line.cardType.toUpperCase() as CheckoutCardType,
   })))
@@ -32,6 +67,21 @@ export function associateRecipientProducts(
 }
 
 export type RecipientErrors = Partial<Record<keyof CheckoutRecipient, string>>
+
+export function reviewBusinessErrors(errors: unknown, count: number): RecipientErrors[] | null {
+  if (!errors || typeof errors !== "object" || Array.isArray(errors)) return null
+  const entries = Array.from({ length: count }, (_, index) => {
+    const row = (errors as Record<string, unknown>)[index]
+    const fields: RecipientErrors = {}
+    if (!row || typeof row !== "object") return fields
+    for (const key of ["business_name", "google_review_url"] as const) {
+      const value = (row as Record<string, unknown>)[key]
+      if (Array.isArray(value) && typeof value[0] === "string") fields[key] = value[0]
+    }
+    return fields
+  })
+  return entries.some((entry) => entry.business_name || entry.google_review_url) ? entries : null
+}
 
 export function clampQty(qty: number): number {
   if (!Number.isFinite(qty)) return 1
@@ -113,19 +163,19 @@ export function validateRecipients(
       if (!INDIAN_MOBILE_RE.test(phone)) entry.phone = RECIPIENT_PHONE_ERROR
     }
     else if (!/^\+?[0-9]{7,15}$/.test(phone)) entry.phone = "Enter a valid phone number with 7 to 15 digits, including country code if needed."
+    const { business_name, google_review_url, ...contact } = recipient
+    const businessName = business_name?.trim() ?? ""
+    const destination = google_review_url?.trim() ?? ""
+    if (recipient.card_type === "REVIEW") {
+      if (!businessName || businessName.length > 150 || /[\x00-\x1f\x7f]/.test(business_name ?? "")) entry.business_name = "Enter a business name of at most 150 characters."
+      if (!destination || !validReviewUrl(destination)) entry.google_review_url = "Enter a valid Google Maps or Google Review link."
+    }
     errors[index] = entry
-    return { ...recipient, full_name, email, phone, ...(recipient.card_type ? { card_type: recipient.card_type } : {}), ...(recipient.product_id ? { product_id: recipient.product_id } : {}) }
+    return { ...contact, full_name, email, phone, ...(recipient.card_type === "REVIEW" ? { business_name: businessName, google_review_url: destination } : {}) }
   })
-  const emailSlots = new Map<string, number[]>()
-  cleaned.forEach((recipient, index) => {
-    if (!recipient.email) return
-    const key = JSON.stringify([recipient.email, recipientAllocationFamily(recipient.card_type)])
-    emailSlots.set(key, [...(emailSlots.get(key) ?? []), index])
+  cleaned.forEach((_, index) => {
+    if (hasDuplicateRecipientEmail(cleaned, index)) errors[index].email = "Use a different email address for each NFC card."
   })
-  for (const indexes of emailSlots.values()) {
-    if (indexes.length < 2) continue
-    for (const index of indexes) errors[index].email = "Use a different email address for each NFC card."
-  }
   return {
     recipients: cleaned,
     errors,

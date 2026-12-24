@@ -69,12 +69,13 @@ export function CardFormDialog({
   recipientId?: string
   reviewGroupId?: string
 }) {
-  const [formMode, setFormMode] = useState<"inventory" | "order">(initialOrderId || profileId || reviewGroupId ? "order" : "inventory")
+  const [formMode, setFormMode] = useState<"inventory" | "order">("order")
   const [values, setValues] = useState<CardFormValues>(emptyValues())
   const [dragOverTarget, setDragOverTarget] = useState(false)
 
   useEffect(() => {
     if (open) {
+      setFormMode("order")
       setValues(
         card
           ? {

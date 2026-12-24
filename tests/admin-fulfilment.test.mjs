@@ -122,23 +122,30 @@ test('order selector uses searchable paginated paid-order endpoint with target p
   assert.deepEqual(result.data, [])
 })
 
-test('Review context displays the scoped group and holds testing until its card can redirect', async () => {
+test('Review context displays the destination and requests a physical card read before activation', async () => {
   const review = { ...group('SHARED', 3), card_type: 'REVIEW', digital_profiles: 0, review_destinations: 1, assigned: 1, remaining: 2 }
   review.slots[0].assignable = false
-  review.slots[0].card = { id: 50, uid: 'REVIEW-50', serial_number: 'REVIEW-SN50', status: 'ASSIGNED', card_type: 'REVIEW', configuration: 'SHARED', business_name: 'Restaurant', review_group: '1', order_id: 7, order_number: 'ORDER-7', recipient_name: 'Company Manager', review_unavailable: 'This review card is not active.', can_confirm_programming: false, programming_url: 'https://cards.example.com/nfc/SIGNED' }
+  const programmingUrl = 'https://cards.example.com/nfc/SIGNED'
+  const destination = 'https://www.google.com/maps?cid=10'
+  review.slots[0].card = { id: 50, uid: 'REVIEW-50', serial_number: 'REVIEW-SN50', status: 'ASSIGNED', card_type: 'REVIEW', configuration: 'SHARED', business_name: 'Restaurant', review_group: '1', order_id: 7, order_number: 'ORDER-7', recipient_name: 'Company Manager', review_unavailable: 'This review card is not active.', can_confirm_programming: true, requires_readback: true, programming_url: programmingUrl, review_destination: destination }
   const html = render(order([review]), { reviewGroupId: '1', recipientId: '1' })
   assert.match(html, /Showing orders for Review group #1/)
   assert.match(html, /Review group #1/)
   assert.match(html, /Restaurant/)
   assert.match(html, /Add &amp; Assign 2 Cards/)
   assert.match(html, /Open Programming URL/)
+  assert.ok(html.includes(`href="${destination}"`))
+  assert.ok(html.includes(`href="${programmingUrl}"`))
+  assert.match(html, /URL read from this physical card/)
   assert.match(html, /<button[^>]*disabled[^>]*>Mark Programmed and Tested/)
   const calls = []
   globalThis.fetch = async (url, options) => { calls.push([new URL(url), options]); return Response.json({ success: true, data: [] }) }
   await api.orders({ reviewGroupId: '1' })
   await api.detail(7, '1')
   await api.assign(7, { request_id: 'ed25e2e8-efde-450a-b539-5f54e0e943a1', review_group_id: 1, cards: [{ recipient_id: 2, card_id: 50 }] })
+  await api.programming(50, true, programmingUrl)
   assert.equal(calls[0][0].searchParams.get('review_group_id'), '1')
   assert.equal(calls[1][0].searchParams.get('review_group_id'), '1')
   assert.equal(JSON.parse(calls[2][1].body).review_group_id, 1)
+  assert.deepEqual(JSON.parse(calls[3][1].body), { confirmed: true, readback_url: programmingUrl })
 })

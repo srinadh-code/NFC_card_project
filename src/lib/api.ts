@@ -24,7 +24,7 @@ import type {
   TrackingStep,
   OrderAccount,
 } from "@/types"
-import type { CheckoutRecipient, CheckoutCardType } from "@/lib/checkout-recipients"
+import type { CheckoutRecipient, CheckoutCardType, RepeatRecipient } from "@/lib/checkout-recipients"
 
 import { DEFAULT_API_BASE_URL } from "./api-origin"
 
@@ -1203,7 +1203,7 @@ export interface AddressVerification {
 
 export interface ApiCartItem {
   repeat_source_id?: number | null
-  repeat_recipient?: { full_name: string; email: string; phone: string; profile_id?: number; review_group_id?: number; profile_name: string; previous_order: string } | null
+  repeat_recipient?: RepeatRecipient | null
   id: number
   profile_configuration?: "INDIVIDUAL" | "SHARED"
   product_id: string
@@ -1332,6 +1332,17 @@ export interface ApiNfcCard {
   purchase_date: string | null
   notes: string
   programming_url?: string | null
+  order_id?: number | null
+  order_number?: string | null
+  configuration?: NfcCard["configuration"]
+  display_name?: string
+  review_group_id?: string
+  stats?: ReviewEvents
+  purchase_type?: NfcCard["purchaseType"]
+  replaces_card_id?: number | null
+  can_order_replacement?: boolean
+  replacement?: NfcCard["replacement"]
+  programmed_at?: string | null
 }
 
 // Shared by physical inventory, purchased items and the CMS product catalog.
@@ -1364,6 +1375,16 @@ export function toFrontendCard(c: ApiNfcCard): NfcCard {
     purchaseDate: c.purchase_date ?? "",
     notes: c.notes,
     programmingUrl: c.programming_url ?? null,
+    orderId: c.order_id == null ? null : String(c.order_id),
+    orderNumber: c.order_number,
+    configuration: c.configuration,
+    displayName: c.display_name,
+    reviewGroupId: c.review_group_id,
+    purchaseType: c.purchase_type ?? (c.replaces_card_id ? "REPLACEMENT" : undefined),
+    replacesCardId: c.replaces_card_id,
+    canOrderReplacement: c.can_order_replacement,
+    replacement: c.replacement,
+    programmedAt: c.programmed_at,
   }
 }
 
@@ -1378,9 +1399,42 @@ export const nfcApi = {
 
   activateAssigned: async (id: string): Promise<NfcCard> =>
     toFrontendCard(await request<ApiNfcCard>(`/nfc/cards/${id}/activate-assigned/`, { method: "POST" })),
+  markLost: (id: string) => request<ApiNfcCard>(`/nfc/cards/${id}/mark-lost/`, { method: "POST" }),
 
   resolve: (identifier: string, source?: "qr", signal?: AbortSignal) =>
     request<{ redirect_url: string }>(`/nfc/cards/${encodeURIComponent(identifier)}/${source === "qr" ? "?source=qr" : ""}`, { auth: false, signal }),
+}
+
+interface ReviewEvents {
+  taps: number
+  qr_scans: number
+  total: number
+}
+
+interface CardCounts {
+  total: number
+  active: number
+  inactive: number
+  lost?: number
+  awaiting_activation: number
+}
+
+interface ProductCardCounts extends CardCounts {
+  purchased: number
+  pending_assignment: number
+}
+
+export interface GoogleReviewDestination {
+  id: string
+  configuration: "INDIVIDUAL" | "SHARED"
+  order_number: string | null
+  total_cards: number
+  business_name: string
+  google_review_url: string
+  cards: ApiNfcCard[]
+  counts: CardCounts
+  configured: boolean
+  stats: ReviewEvents
 }
 
 export interface GoogleReviewWorkspace {
@@ -1388,6 +1442,8 @@ export interface GoogleReviewWorkspace {
   configuration?: "INDIVIDUAL" | "SHARED"
   total_cards?: number
   groups?: { id: string; configuration: string; business_name: string; order_number: string | null; total_cards: number }[]
+  destinations?: GoogleReviewDestination[]
+  card_counts?: CardCounts & { review_destinations: number }
   eligible: boolean
   digital_access: boolean
   business_name: string
@@ -1396,7 +1452,7 @@ export interface GoogleReviewWorkspace {
   scan_url: string | null
   qr_url: string | null
   configured: boolean
-  stats: { taps: number; qr_scans: number; total: number }
+  stats: ReviewEvents
 }
 
 export const googleReviewApi = {
@@ -1484,7 +1540,7 @@ export interface AdminCardPage {
 }
 
 export type InventoryConfiguration = NonNullable<NfcCard["configuration"]>
-export type InventoryConfigurationFilter = InventoryConfiguration | "REVIEW" | "All"
+export type InventoryConfigurationFilter = InventoryConfiguration | "REVIEW" | "REPLACEMENT" | "All"
 export const INVENTORY_CONFIGURATION_LABELS: Record<InventoryConfiguration, string> = {
   INDIVIDUAL: "Individual Profile", SHARED: "Shared Profile", EXISTING: "Existing Profile / Additional Cards",
   REVIEW_INDIVIDUAL: "Individual Review", REVIEW_SHARED: "Shared Business Review",
@@ -1492,6 +1548,9 @@ export const INVENTORY_CONFIGURATION_LABELS: Record<InventoryConfiguration, stri
 }
 export interface InventorySummary {
   total: number
+  active?: number
+  inactive?: number
+  lost?: number
   individual: number
   shared: number
   existing: number
@@ -1527,18 +1586,22 @@ function inventoryFilterParams(params: InventoryFilters) {
   if (params.search) qs.set("search", params.search)
   if (params.status && params.status !== "All") qs.set("status", CARD_STATUS_REVERSE_MAP[params.status])
   if (params.configuration === "REVIEW") qs.set("card_type", "REVIEW")
+  else if (params.configuration === "REPLACEMENT") qs.set("purchase_type", "REPLACEMENT")
   else if (params.configuration && params.configuration !== "All") qs.set("configuration", params.configuration)
   if (params.groupKey) qs.set("group_key", params.groupKey)
   return qs
 }
 
 export interface FulfilmentCard {
+  replaces_card_id?: number | null
   card_type?: string
   configuration?: string
   review_group?: string | null
   business_name?: string
+  review_destination?: string | null
   review_unavailable?: string | null
   can_confirm_programming?: boolean
+  requires_readback?: boolean
   id: number
   uid: string
   serial_number: string
@@ -1570,7 +1633,8 @@ export interface FulfilmentGroup {
   slots: {
     id: number; name: string; email: string; user_id: number | null
     profile_id: number | null; profile_url: string | null; profile_path: string | null
-    review_group_id?: number | null; assignable: boolean; card: FulfilmentCard | null
+    review_group_id?: number | null; business_name?: string; review_destination?: string | null
+    assignable: boolean; card: FulfilmentCard | null
   }[]
 }
 
@@ -1587,6 +1651,7 @@ export interface OrderFulfilment {
   programmed: number
   programming_remaining: number
   groups: FulfilmentGroup[]
+  replacement?: Order["replacement"]
   eligible?: boolean
 }
 
@@ -1615,7 +1680,7 @@ export interface AdminReviewGroup {
   remaining: number | null
   programmed: number
   active: number
-  orders: { id: number; order_number: string; recipient_id: number | null; assignable: boolean; additional_cards?: boolean }[]
+  orders: { id: number; order_number: string; recipient_id: number | null; assignable: boolean; additional_cards?: boolean; replaces_card_id?: number | null }[]
 }
 
 export const adminReviewGroupApi = {
@@ -1651,7 +1716,9 @@ export const adminFulfilmentApi = {
   assign: (id: string | number, body: { request_id: string; profile_id?: number; review_group_id?: number; cards: {
     recipient_id: number; card_id?: number; new_card?: { uid?: string; serial_number?: string; color?: string; purchase_date?: string | null; notes?: string }
   }[] }) => request<OrderFulfilment>(`/admin/orders/${id}/fulfilment/`, { method: "POST", body, area: "admin" }),
-  programming: (id: number, confirmed: boolean) => request<ApiAdminNfcCard>(`/admin/cards/${id}/programming/`, { method: "POST", body: { confirmed }, area: "admin" }),
+  programming: (id: number, confirmed: boolean, readbackUrl?: string) => request<ApiAdminNfcCard>(`/admin/cards/${id}/programming/`, {
+    method: "POST", body: { confirmed, readback_url: readbackUrl }, area: "admin",
+  }),
 }
 
 export const adminNfcApi = {
@@ -1729,8 +1796,8 @@ export const adminNfcApi = {
       await request<ApiAdminNfcCard>(`/nfc/admin/cards/${id}/assign/`, { method: "POST", body: { email, ...(recipientId == null ? {} : { recipient_id: Number(recipientId) }) } }),
     ),
 
-  activate: async (id: string): Promise<NfcCard> =>
-    toFrontendAdminCard(await request<ApiAdminNfcCard>(`/nfc/admin/cards/${id}/activate/`, { method: "POST" })),
+  activate: async (id: string, restoreLost = false): Promise<NfcCard> =>
+    toFrontendAdminCard(await request<ApiAdminNfcCard>(`/nfc/admin/cards/${id}/activate/`, { method: "POST", ...(restoreLost ? { body: { restore_lost: true } } : {}) })),
 
   block: async (id: string): Promise<NfcCard> =>
     toFrontendAdminCard(await request<ApiAdminNfcCard>(`/nfc/admin/cards/${id}/block/`, { method: "POST" })),
@@ -2088,6 +2155,7 @@ interface ApiOrderRecipient {
 }
 
 export interface ApiAdminOrder {
+  replacement?: Order["replacement"]
   id: number
   order_number: string | null
   customer_id: number
@@ -2156,6 +2224,7 @@ export function toFrontendOrder(o: ApiAdminOrder): Order {
   return {
     id: String(o.id),
     orderNumber: o.order_number,
+    replacement: o.replacement,
     customerId: String(o.customer_id),
     customerName: o.customer_name,
     customerEmail: o.customer_email,
@@ -3051,6 +3120,7 @@ export interface ApiOrderAddress {
   country: string
 }
 export interface ApiOrder {
+  replacement?: Order["replacement"]
   id: number
   order_number: string | null
   customer_id: number
@@ -3309,10 +3379,13 @@ export interface ApiDashboard {
     profile_views: number
     nfc_taps: number
     qr_scans: number
+    review_taps: number
+    review_qr_scans: number
     leads: number
     orders: number
   }
   nfc_cards: ApiNfcCard[]
+  card_counts: CardCounts & { digital: ProductCardCounts; review: ProductCardCounts; review_destinations: number }
   recent_notifications: ApiNotification[]
   recent_activity: ApiAnalyticsEvent[]
 }
@@ -3508,16 +3581,15 @@ export interface RepeatReviewTarget extends RepeatTarget {
   review_group_id: number; business_name: string; recipient_email: string; destination: string | null;
   original_order_number: string; purchased_cards: number;
 }
-export interface ExistingProfilePurchase {
-  source_id: number; product_id: string; qty: number; promo_code?: string; offer_id?: number | null
-}
+export type ExistingProfilePurchase = ({ source_id: number; product_id: string; qty: number }
+  | { replacement_card_id: number }) & { promo_code?: string; offer_id?: number | null }
 export interface RepeatOrder {
   id: number; order_number: string; date: string; status: string; quantity: number;
   profile_quantity?: number; review_quantity?: number; profiles: RepeatTarget[]; review_groups: RepeatReviewTarget[];
 }
 export interface RepeatConsent { source_id: number; order_number: string; purchaser_name: string; approved: boolean }
 export const repeatPurchaseApi = {
-  quote: (selection: ExistingProfilePurchase) => request<{ cart: ApiCart; offers: ApiAvailableOffers }>("/payments/existing-profile/quote/", { method: "POST", body: selection }),
+  quote: (selection: ExistingProfilePurchase) => request<{ cart: ApiCart; offers: ApiAvailableOffers; replacement?: Order["replacement"] }>("/payments/existing-profile/quote/", { method: "POST", body: selection }),
   orders: (page = 1) => requestPaginated<RepeatOrder>(`/customer/orders/repeat-eligible/?page=${page}`),
   consents: () => request<RepeatConsent[]>("/customer/orders/repeat-consents/"),
   setConsent: (sourceId: number, approved: boolean) => request<null>("/customer/orders/repeat-consents/", { method: "POST", body: { source_id: sourceId, approved } }),

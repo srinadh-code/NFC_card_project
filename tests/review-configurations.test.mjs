@@ -111,7 +111,10 @@ test('guest cart persists Review configurations separately and mixed recipient c
   store.getState().updateQty(shared.lineId, 5)
   await store.persist.rehydrate()
   assert.equal(store.getState().lines.find(line => line.lineId === shared.lineId).qty, 5)
-  const recipients = associateRecipientProducts([], store.getState().lines).map((row, index) => ({ ...row, full_name: 'Owner', email: `owner${index}@example.com`, phone: '9876543210' }))
+  const recipients = associateRecipientProducts([], store.getState().lines).map((row, index) => ({ ...row,
+    full_name: 'Owner', email: `owner${index}@example.com`, phone: '9876543210',
+    ...(row.card_type === 'REVIEW' ? { business_name: 'Review Business', google_review_url: 'https://www.google.com/maps?cid=10' } : {}),
+  }))
   assert.equal(recipients.length, 4)
   recipients[3].email = recipients[0].email
   assert.equal(validateRecipients(recipients, 4, { indianMobilePhone: true }).valid, true)

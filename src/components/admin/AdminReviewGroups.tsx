@@ -126,7 +126,7 @@ function ReviewGroupDetails({ group }: { group: AdminReviewGroup & { cards: Fulf
     <details open className="rounded-lg border p-3">
       <summary className="cursor-pointer text-sm font-medium text-primary">View Associated Orders</summary>
       <div className="mt-3 space-y-2 text-sm">
-        {group.orders.map((order) => <p key={order.id}><Link to={`/admin/orders?order=${order.id}`} className="text-primary hover:underline">{order.order_number}</Link>{order.additional_cards && <span className="text-muted-foreground"> · Additional cards</span>}</p>)}
+        {group.orders.map((order) => <p key={order.id}><Link to={`/admin/orders?order=${order.id}`} className="text-primary hover:underline">{order.order_number}</Link>{order.additional_cards && <span className="text-muted-foreground"> · Additional cards</span>}{order.replaces_card_id && <span className="text-muted-foreground"> · Replacement for Card #{order.replaces_card_id}</span>}</p>)}
         {!group.orders.length && <p className="text-muted-foreground">No verified order recorded.</p>}
       </div>
     </details>

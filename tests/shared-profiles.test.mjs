@@ -19,6 +19,8 @@ test('mixed cart keeps group contacts and product ownership independent', () => 
     { productId: 'REVIEW', cardType: 'Review', qty: 1 },
   ]).map((r, i) => ({ ...r, full_name: 'Recipient Name', phone: '9876543210', email: `recipient${i}@example.com` }))
   recipients[3].email = recipients[0].email
+  recipients[3].business_name = 'Review Business'
+  recipients[3].google_review_url = 'https://www.google.com/maps?cid=10'
   assert.equal(recipients.length, 4)
   assert.equal(validateRecipients(recipients, 4, { indianMobilePhone: true }).valid, true)
   recipients[1].email = recipients[0].email

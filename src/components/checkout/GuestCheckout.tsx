@@ -40,7 +40,7 @@ import { PaymentCancelled, PaymentFailed, payWithRazorpay } from "@/lib/razorpay
 import { cn } from "@/lib/utils"
 import { addressFromCoordinates, ApproximateLocationError, CurrentLocationError, detectAddressFromCurrentLocation, mergeDetectedAddress } from "@/lib/checkout-location"
 import type { CurrentCoordinates } from "@/lib/checkout-location"
-import { associateRecipientProducts, recipientErrorsAfterChange, resizeRecipients, validateRecipients, validCardQuantity, type CheckoutRecipient } from "@/lib/checkout-recipients"
+import { associateRecipientProducts, recipientErrorsAfterChange, resizeRecipients, reviewBusinessErrors, validateRecipients, validCardQuantity, type CheckoutRecipient } from "@/lib/checkout-recipients"
 import { isFresh, useCheckoutVerificationStore } from "@/store/checkout-verification-store"
 import { storeOrderSuccess } from "@/pages/public/OrderSuccess"
 
@@ -320,7 +320,9 @@ export function GuestCheckout() {
     const result = validateRecipients(recipientProducts, bulkRecipientCount, { indianMobilePhone: true })
     setRecipientErrors(result.errors)
     if (!result.valid) {
-      toast.error("Please complete each recipient's name, valid email and phone number. Orders support 1 to 10 cards.")
+      toast.error(result.errors.some((error) => error.business_name || error.google_review_url)
+        ? "Please check the highlighted business details."
+        : "Please complete each recipient's name, valid email and phone number. Orders support 1 to 10 cards.")
       return null
     }
     if (!recipientEmailAvailability.allAvailable) {
@@ -466,6 +468,8 @@ export function GuestCheckout() {
           scrollToDeliveryDetails()
         }
         if (err.errors?.recipients) {
+          const businessErrors = reviewBusinessErrors(err.errors.recipients, bulkRecipientCount)
+          if (businessErrors) setRecipientErrors(businessErrors)
           setCheckoutStep("summary")
           recipientEmailAvailability.retry()
           recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -519,6 +523,8 @@ export function GuestCheckout() {
       finishOrder(await paymentsApi.confirmDummyPayment(dummy.checkout.checkout_id, dummy.checkout.amount, { email_verification_token: verifiedEmail!.token, session_ref: sessionRef }))
     } catch (err) {
       if (err instanceof ApiError && err.errors.recipients) {
+        const businessErrors = reviewBusinessErrors(err.errors.recipients, bulkRecipientCount)
+        if (businessErrors) setRecipientErrors(businessErrors)
         setDummy(null)
         setDummyOpen(false)
         setCheckoutStep("summary")

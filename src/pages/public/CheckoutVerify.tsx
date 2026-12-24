@@ -51,6 +51,13 @@ export default function CheckoutVerify() {
   const bulkRecipientCount =
     cartQuantity > 0 ? lines.reduce((count, line) => count + (line.profileConfiguration === "SHARED" ? 1 : line.qty), 0) : savedRecipientCount
   const recipientProducts = lines.length ? associateRecipientProducts(recipients, lines) : recipients
+  // Drafts confirmed before this step collected business details need to be checked again.
+  const detailsConfirmed = recipientDetailsConfirmed && (
+    !recipientProducts.some((recipient) => recipient.card_type === "REVIEW" && !recipient.repeat_source_id)
+    || !validateRecipients(recipientProducts, bulkRecipientCount ?? 0, { indianMobilePhone: true }).errors.some(
+      (error) => error.business_name || error.google_review_url,
+    )
+  )
   const recipientEmailAvailability = useRecipientEmailAvailability(
     recipientProducts,
     contact?.channel === "EMAIL" ? contact.destination : "",
@@ -67,7 +74,7 @@ export default function CheckoutVerify() {
     return <div className="mx-auto max-w-xl space-y-4 px-4 py-12"><p role="alert" className="text-destructive">Orders support 1 to 10 cards. Update your cart quantity to continue.</p><Button onClick={() => navigate("/cart")}>Return to Cart</Button></div>
   }
 
-  if (customer || (isFresh(contact) && !justVerified && recipientDetailsConfirmed)) return <Navigate to={redirectTo} replace />
+  if (customer || (isFresh(contact) && !justVerified && detailsConfirmed)) return <Navigate to={redirectTo} replace />
 
   const smsEnabled = Boolean(config.data?.sms_otp_enabled)
 
@@ -84,7 +91,9 @@ export default function CheckoutVerify() {
     const result = validateRecipients(recipientProducts, bulkRecipientCount, { indianMobilePhone: true })
     setRecipientErrors(result.errors)
     if (!result.valid) {
-      toast.error("Please complete each recipient's name, valid email and phone number.")
+      toast.error(result.errors.some((error) => error.business_name || error.google_review_url)
+        ? "Please check the highlighted business details."
+        : "Please complete each recipient's name, valid email and phone number.")
       return
     }
     setRecipients(result.recipients)
@@ -115,7 +124,7 @@ export default function CheckoutVerify() {
     )
   }
 
-  if (bulkRecipientCount !== null && !recipientDetailsConfirmed) {
+  if (bulkRecipientCount !== null && !detailsConfirmed) {
     return (
       <div className="mx-auto max-w-xl space-y-4 px-4 py-8 sm:py-12">
         <BulkRecipientFields

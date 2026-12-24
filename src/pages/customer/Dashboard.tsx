@@ -18,6 +18,7 @@ import {
   MousePointerClick,
   PackageSearch,
   QrCode,
+  Star,
   Users,
   Zap,
 } from "lucide-react"
@@ -30,6 +31,7 @@ import { ErrorState } from "@/components/customer/ErrorState"
 import { StatCard } from "@/components/customer/StatCard"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import { analyticsApi, dashboardApi, notificationsApi, toFrontendCard } from "@/lib/api"
+import { customerDashboardKey } from "@/lib/customer-card-queries"
 
 function bucketTapsByDay(events: { created_at: string }[], days: number) {
   const now = new Date()
@@ -57,7 +59,7 @@ export default function CustomerDashboard() {
   const customer = useCustomerAuthStore((s) => s.customer)
 
   const dashboardQuery = useQuery({
-    queryKey: ["customer-dashboard"],
+    queryKey: customerDashboardKey(customer?.id),
     queryFn: dashboardApi.get,
     enabled: Boolean(customer),
     // Visitors' scans/taps/views arrive while the dashboard is open — keep
@@ -84,10 +86,10 @@ export default function CustomerDashboard() {
   })
 
   const cards = useMemo(
-    () => (dashboardQuery.data ? dashboardQuery.data.nfc_cards.map(toFrontendCard).filter((card) => card.cardType !== "Review") : []),
+    () => (dashboardQuery.data ? dashboardQuery.data.nfc_cards.map(toFrontendCard) : []),
     [dashboardQuery.data],
   )
-  const activeCard = useMemo(() => cards.find((c) => c.status === "Active") ?? cards[0] ?? null, [cards])
+  const activeCard = cards.find((card) => card.status === "Active")
 
   const series = useMemo(
     () => (tapsSeriesQuery.data ? bucketTapsByDay(tapsSeriesQuery.data.items, 30) : []),
@@ -112,6 +114,7 @@ export default function CustomerDashboard() {
 
   const firstName = customer.name.split(" ")[0]
   const totals = dashboardQuery.data?.totals
+  const counts = dashboardQuery.data?.card_counts
   const socialClicks = summaryQuery.data?.totals.social_clicks
 
   return (
@@ -122,7 +125,7 @@ export default function CustomerDashboard() {
           <div className="space-y-2">
             <h1 className="text-2xl font-bold">Welcome back, {firstName} 👋</h1>
             <p className="max-w-md text-sm text-white/70">
-              Here&apos;s a quick look at how your digital card is performing today.
+              Manage your NFC cards and see how people use them.
             </p>
             {activeCard ? (
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -134,7 +137,7 @@ export default function CustomerDashboard() {
             ) : (
               <div className="pt-2">
                 <Button asChild variant="secondary" size="sm">
-                  <Link to="/my-card">Activate your card</Link>
+                  <Link to="/my-card">Manage cards</Link>
                 </Button>
               </div>
             )}
@@ -155,7 +158,38 @@ export default function CustomerDashboard() {
         </CardContent>
       </Card>
 
-      {/* Stat cards */}
+      <section aria-label="NFC card inventory" className="space-y-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <StatCard label="Total NFC Cards" value={counts?.total ?? 0} icon={CreditCard} loading={isLoading} />
+          <StatCard label="Active Cards" value={counts?.active ?? 0} icon={Zap} loading={isLoading} />
+          <StatCard label="Inactive Cards" value={counts?.inactive ?? 0} icon={CreditCard} loading={isLoading} />
+          <StatCard label="Lost Cards" value={counts?.lost ?? 0} icon={CreditCard} loading={isLoading} />
+          <StatCard label="Review Destinations" value={counts?.review_destinations ?? 0} icon={Star} loading={isLoading} />
+        </div>
+        {counts && <div className="grid gap-4 sm:grid-cols-2">
+          {([
+            ["Digital Profile Cards", counts.digital, CreditCard],
+            ["Google Review Cards", counts.review, Star],
+          ] as const).map(([label, product, Icon]) => (
+            <Card key={label} className="rounded-2xl">
+              <CardContent className="space-y-3">
+                <h2 className="flex items-center gap-2 font-semibold"><Icon className="size-5 text-primary" />{label}</h2>
+                <p className="text-2xl font-semibold">{product.total} <span className="text-sm font-normal text-muted-foreground">assigned</span></p>
+                <div className="flex flex-wrap gap-2 border-t pt-3">
+                  <Badge variant="success">{product.active} Active</Badge>
+                  <Badge variant="secondary">{product.inactive} Inactive</Badge>
+                  <Badge variant="destructive">{product.lost ?? 0} Lost</Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {product.purchased} paid for you · {product.pending_assignment} pending assignment · {product.awaiting_activation} awaiting activation
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>}
+      </section>
+
+      <h2 className="text-lg font-semibold">Performance Overview</h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Profile Views"
@@ -164,13 +198,13 @@ export default function CustomerDashboard() {
           loading={isLoading}
         />
         <StatCard
-          label="NFC Taps"
+          label="Digital Profile NFC Taps"
           value={totals ? totals.nfc_taps.toLocaleString("en-IN") : 0}
           icon={MousePointerClick}
           loading={isLoading}
         />
         <StatCard
-          label="QR Scans"
+          label="Digital Profile QR Scans"
           value={totals ? totals.qr_scans.toLocaleString("en-IN") : 0}
           icon={QrCode}
           loading={isLoading}
@@ -193,12 +227,8 @@ export default function CustomerDashboard() {
           icon={PackageSearch}
           loading={isLoading}
         />
-        <StatCard
-          label="Active NFC Cards"
-          value={cards.filter((c) => c.status === "Active").length}
-          icon={CreditCard}
-          loading={isLoading}
-        />
+        <StatCard label="Google Review NFC Taps" value={totals?.review_taps ?? 0} icon={MousePointerClick} loading={isLoading} />
+        <StatCard label="Google Review QR Scans" value={totals?.review_qr_scans ?? 0} icon={QrCode} loading={isLoading} />
         <StatCard
           label="Unread Notifications"
           value={unreadQuery.data?.pagination?.count ?? 0}
@@ -211,7 +241,7 @@ export default function CustomerDashboard() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <BarChart3 className="size-4 text-primary" />
-            NFC Taps — Last 30 Days
+            Digital Profile NFC Taps — Last 30 Days
           </CardTitle>
         </CardHeader>
         <CardContent>

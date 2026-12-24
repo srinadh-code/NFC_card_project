@@ -57,8 +57,33 @@ test("guest verification checks each cart product, overriding stale recipient ty
     { product_id: "PRD-NEXORA-GOOGLE-REVIEW", card_type: "REVIEW" },
   ])
   assert.match(html, /Google Review Card/)
+  assert.doesNotMatch(html, /id="review-(?:business-name|destination)-0"/)
+  assert.match(html, /id="review-business-name-1"[^>]*required=""/)
+  assert.match(html, /id="review-destination-1"[^>]*required=""/)
+  assert.ok(html.indexOf('id="review-destination-1"') < html.indexOf("Continue to Verify Your Contact"))
   client.clear()
 })
+
+for (const configuration of ["INDIVIDUAL", "SHARED"]) {
+  test(`guest ${configuration} Review verification collects business details even in an older confirmed draft`, () => {
+    const shared = configuration === "SHARED"
+    const qty = shared ? 5 : 3
+    const slots = shared ? 1 : qty
+    const contactOnly = { full_name: "Business Owner", email: "owner@example.com", phone: "9876543210" }
+    Object.assign(cartStore.getInitialState(), { lines: [
+      { lineId: "review", productId: "PRD-NEXORA-GOOGLE-REVIEW", cardType: "Review", qty,
+        profileConfiguration: configuration, name: "Review", color: { name: "Black", hex: "#000" }, price: 500 },
+    ] })
+    Object.assign(checkoutStore.getInitialState(), { recipients: Array.from({ length: slots }, () => contactOnly),
+      bulkRecipientCount: qty, recipientDetailsConfirmed: true, contact: null })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(CheckoutVerify))))
+    assert.equal((html.match(/id="review-business-name-/g) ?? []).length, slots)
+    assert.equal((html.match(/id="review-destination-\d+"/g) ?? []).length, slots)
+    assert.match(html, /Continue to Verify Your Contact/)
+    client.clear()
+  })
+}
 
 test("guest shared Buy Now verification renders one manager form for five cards", () => {
   const recipient = { full_name: "Company Manager", email: "manager@example.com", phone: "9876543210" }

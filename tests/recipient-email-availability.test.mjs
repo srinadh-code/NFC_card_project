@@ -447,6 +447,20 @@ test("same-family digital duplicates remain blocked across Custom and Wooden", a
   assert.deepEqual(hook.result.statuses.map(({ state }) => state), ["duplicate", "duplicate"])
 })
 
+test("new Individual and Shared Review recipients with the same email both reach the availability API", async (context) => {
+  const hook = createHarness(context, [])
+  hook.update([
+    { ...recipient(" Owner@Example.com "), card_type: "REVIEW", profile_configuration: "INDIVIDUAL" },
+    { ...recipient("owner@example.com"), card_type: "REVIEW", profile_configuration: "SHARED" },
+  ])
+  await hook.advance(600)
+  assert.deepEqual(hook.calls, [
+    ["owner@example.com", "", "REVIEW"],
+    ["owner@example.com", "", "REVIEW", "SHARED"],
+  ])
+  assert.equal(hook.result.allAvailable, true)
+})
+
 test("changing product family rechecks the same email without reusing its previous eligibility", async (context) => {
   const hook = createHarness(context, ["owner@example.com"], "", async (_email, _buyer, cardType) => ({ available: cardType === "REVIEW", message: "Already allocated" }))
   await hook.advance(600)

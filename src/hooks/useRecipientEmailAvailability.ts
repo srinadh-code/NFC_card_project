@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { ApiError, recipientEmailApi, type RazorpayCheckout } from "@/lib/api"
-import { recipientAllocationFamily, type CheckoutRecipient, type CheckoutCardType } from "@/lib/checkout-recipients"
+import { hasDuplicateRecipientEmail, type CheckoutRecipient, type CheckoutCardType } from "@/lib/checkout-recipients"
 
 export type RecipientEmailStatus =
   | { email: string; state: "idle" | "checking" | "available" }
@@ -41,7 +41,7 @@ export function useRecipientEmailAvailability(recipients: CheckoutRecipient[], b
   const normalizedEmails = recipients.map((recipient) => normalizeEmail(recipient.email))
   const modes = recipients.map((r) => r.profile_configuration ?? "INDIVIDUAL")
   const cardTypes = recipients.map((recipient) => recipient.card_type ?? "CUSTOM")
-  const emailKey = JSON.stringify(normalizedEmails.map((email, index) => ({ email, cardType: cardTypes[index], mode: modes[index], repeatSource: recipients[index].repeat_source_id })))
+  const emailKey = JSON.stringify(normalizedEmails.map((email, index) => ({ email, card_type: cardTypes[index], profile_configuration: modes[index], repeat_source_id: recipients[index].repeat_source_id })))
   const buyerEmailValue = normalizeEmail(buyerEmail)
   const normalizedBuyerEmail = buyerEmailValue.length <= 254 && EMAIL_PATTERN.test(buyerEmailValue)
     ? buyerEmailValue
@@ -65,9 +65,7 @@ export function useRecipientEmailAvailability(recipients: CheckoutRecipient[], b
       setResults({})
       previousCheckout.current = checkoutKey
     }
-    const slots = JSON.parse(emailKey) as { email: string; cardType: CheckoutCardType; mode: "INDIVIDUAL" | "SHARED"; repeatSource?: number }[]
-    const identityKeys = slots.map(({ email, cardType }) => JSON.stringify([email, recipientAllocationFamily(cardType)]))
-    const duplicates = new Set(identityKeys.filter((key, index) => identityKeys.indexOf(key) !== index))
+    const slots = JSON.parse(emailKey) as Pick<CheckoutRecipient, "email" | "card_type" | "profile_configuration" | "repeat_source_id">[]
     const timers: ReturnType<typeof setTimeout>[] = []
     function publish(key: string, status: RecipientEmailStatus) {
       if (cancelled) return
@@ -89,9 +87,9 @@ export function useRecipientEmailAvailability(recipients: CheckoutRecipient[], b
       })
     }
 
-    slots.forEach(({ email, cardType, mode, repeatSource }, index) => {
+    slots.forEach(({ email, card_type: cardType = "CUSTOM", profile_configuration: mode = "INDIVIDUAL", repeat_source_id: repeatSource }, index) => {
       if (repeatSource) return
-      if (!email || duplicates.has(identityKeys[index]) || initialStatus(email).state === "invalid") return
+      if (!email || hasDuplicateRecipientEmail(slots, index) || initialStatus(email).state === "invalid") return
       const key = cacheKey(email, scopedBuyer, cardType, mode)
       const previous = checks.current.get(key)
       if (previous && previous.expiresAt > Date.now()) {
@@ -104,6 +102,11 @@ export function useRecipientEmailAvailability(recipients: CheckoutRecipient[], b
       }
 
       const timer = setTimeout(() => {
+        const pending = checks.current.get(key)
+        if (pending && pending.expiresAt > Date.now()) {
+          subscribe(key, pending)
+          return
+        }
         if (Date.now() < rateLimitUntil.current) {
           publish(key, { email, state: "rate-limited", message: "Too many email checks. Please wait and retry.", retryAt: rateLimitUntil.current })
           return
@@ -148,9 +151,7 @@ export function useRecipientEmailAvailability(recipients: CheckoutRecipient[], b
 
   const statuses = normalizedEmails.map((email, index) => {
     if (recipients[index].repeat_source_id) return { email, state: "available" as const }
-    const family = recipientAllocationFamily(cardTypes[index])
-    const duplicate = email && normalizedEmails.some((other, slot) => slot !== index && other === email && recipientAllocationFamily(cardTypes[slot]) === family)
-    if (duplicate) {
+    if (hasDuplicateRecipientEmail(recipients, index)) {
       return { email, state: "duplicate" as const, message: "Use a different email address for each NFC card." }
     }
     const initial = initialStatus(email)

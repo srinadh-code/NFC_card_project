@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TablePagination } from "@/components/admin/TablePagination"
 import { AssignedCardsProgramming } from "@/components/admin/AssignedCardsProgramming"
+import { OrderReplacementDetails } from "@/components/admin/OrderReplacementDetails"
+import { CopyLink } from "@/components/common/CopyLink"
 import { adminFulfilmentApi, adminNfcApi, ApiError, fulfilmentConfiguration, CARD_TYPE_MAP, type FulfilmentGroup } from "@/lib/api"
 
 type Draft = { source: "new" | "inventory"; selected: boolean; uid: string; serial: string; cardId: string; color: string; date: string; notes: string }
@@ -64,7 +66,7 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
           <SelectTrigger className="w-full" aria-label="Select order"><SelectValue placeholder="Select an eligible order" /></SelectTrigger>
           <SelectContent>
             {order && !orders.data?.data.some((entry) => String(entry.id) === orderId) && <SelectItem value={orderId}>{order.order_number} · {order.remaining} remaining</SelectItem>}
-            {orders.data?.data.map((entry) => <SelectItem key={entry.id} value={String(entry.id)}>{entry.order_number} · {entry.purchaser} · {[...new Set(entry.groups.map((group) => fulfilmentConfiguration(group.configuration, group.card_type)))].join(" + ")} · {entry.purchased} cards · {entry.remaining} remaining</SelectItem>)}
+            {orders.data?.data.map((entry) => <SelectItem key={entry.id} value={String(entry.id)}>{entry.order_number} · {entry.purchaser} · {entry.replacement && "Replacement Card · "}{[...new Set(entry.groups.map((group) => fulfilmentConfiguration(group.configuration, group.card_type)))].join(" + ")} · {entry.purchased} cards · {entry.remaining} remaining</SelectItem>)}
           </SelectContent>
         </Select>
         {!orders.data?.data.length && <p className="text-sm text-muted-foreground">No pending paid orders match this search.</p>}
@@ -80,6 +82,7 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
           {[["Purchased", order.purchased], ["Assigned", order.assigned], ["Remaining", order.remaining]].map(([label, count]) => <div key={label}><p className="text-xl font-semibold">{count}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
         </div>
       </div>
+      {order.replacement && <OrderReplacementDetails replacement={order.replacement} remaining={order.remaining} />}
       {order.eligible === false && <p role="alert" className="text-sm text-destructive">This order is ineligible for new assignments. Existing assignments are shown for reference.</p>}
       <fieldset disabled={mutation.isPending || order.eligible === false} className="space-y-5">
         {groups.map((group) => <section key={group.id} className="space-y-3 rounded-xl border p-4">
@@ -87,6 +90,16 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
           <p className="text-sm">Purchased: {group.purchased} · Assigned: {group.assigned} · Remaining: {group.remaining}</p>
           {group.configuration !== "INDIVIDUAL" && group.slots[0] && <div className="rounded-lg bg-primary/5 p-3 text-sm"><p className="font-medium">{group.slots[0].name}</p><p className="break-all text-muted-foreground">{group.slots[0].email}</p>{group.slots[0].profile_path && <a href={group.slots[0].profile_url ?? group.slots[0].profile_path} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{group.slots[0].profile_path}</a>}<p className="mt-2 text-xs">All {group.purchased} physical NFC {group.purchased === 1 ? "card will" : "cards will"} be linked to the same customer account and {group.card_type === "REVIEW" ? "Google Review destination" : "digital profile"}.</p></div>}
           {!group.valid && <p role="alert" className="text-sm text-destructive">The fulfilment records do not match this purchased item. Reconcile the order before assignment.</p>}
+          {group.card_type === "REVIEW" && group.slots
+            .filter((slot, index) => slot.review_group_id && group.slots.findIndex((other) => other.review_group_id === slot.review_group_id) === index)
+            .map((slot) => (
+              <div key={slot.id} className="space-y-1 rounded-lg border p-3 text-sm">
+                <p className="font-medium">{slot.business_name || `Review group #${slot.review_group_id}`}</p>
+                {slot.review_destination
+                  ? <CopyLink url={slot.review_destination} label="Google Review destination" copyLabel="Copy destination" openLabel="Open destination to verify" />
+                  : <p className="text-muted-foreground">Google Review destination awaiting setup.</p>}
+              </div>
+            ))}
           {group.slots.filter((slot) => !slot.card && (!profileId || String(slot.profile_id) === profileId)).map((slot, index) => {
             const draft = draftFor(slot.id, group)
             return <div key={slot.id} className="space-y-3 rounded-xl border bg-card p-3">
@@ -106,7 +119,7 @@ export function OrderCardAssignment({ initialOrderId = "", profileId, recipientI
           })}
         </section>)}
         <p className="text-xs text-muted-foreground">Leave identifiers blank for application-generated values. The website does not generate hardware chip UIDs. Uncheck slots to assign fewer cards now.</p>
-        <Button type="button" className="w-full" disabled={!selected.length || selected.some(({ draft }) => draft.source === "inventory" && !draft.cardId)} onClick={() => mutation.mutate()}>{mutation.isPending ? "Assigning…" : `Add & Assign ${selected.length} ${selected.length === 1 ? "Card" : "Cards"}`}</Button>
+        <Button type="button" className="w-full" disabled={!selected.length || selected.some(({ draft }) => draft.source === "inventory" && !draft.cardId)} onClick={() => mutation.mutate()}>{mutation.isPending ? "Assigning…" : order.replacement ? "Assign Replacement Card" : `Add & Assign ${selected.length} ${selected.length === 1 ? "Card" : "Cards"}`}</Button>
       </fieldset>
       <AssignedCardsProgramming cards={assignedCards} />
     </>)}

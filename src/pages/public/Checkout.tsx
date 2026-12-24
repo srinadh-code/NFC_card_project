@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AddressFormDialog } from "@/components/customer/AddressFormDialog"
 import { PinnedLocationLink } from "@/components/customer/PinnedLocationLink"
-import { associateRecipientProducts, recipientErrorsAfterChange, validateRecipients, resizeRecipients, validCardQuantity, type CheckoutRecipient, type RecipientErrors } from "@/lib/checkout-recipients"
+import { associateRecipientProducts, recipientErrorsAfterChange, validateRecipients, resizeRecipients, reviewBusinessErrors, validCardQuantity, type CheckoutRecipient, type RecipientErrors } from "@/lib/checkout-recipients"
 import { useCheckoutVerificationStore } from "@/store/checkout-verification-store"
 import { addressVerificationKey, ADDRESS_VERIFICATION_TTL } from "@/lib/address-verification"
 import { BulkRecipientFields } from "@/components/checkout/BulkRecipientFields"
@@ -19,6 +19,7 @@ import { DesignerContactNotice } from "@/components/checkout/DesignerContactNoti
 import { GuestCheckout } from "@/components/checkout/GuestCheckout"
 import { DummyPaymentDialog } from "@/components/checkout/DummyPaymentDialog"
 import { useCheckoutCart } from "@/hooks/useCheckoutCart"
+import { refreshCustomerCards } from "@/lib/customer-card-queries"
 import { sanitizeCartLines } from "@/store/cart-store"
 import { useCustomerAuthStore } from "@/store/auth-store"
 import {
@@ -94,7 +95,9 @@ export default function Checkout() {
     clearCart,
     isLoading: cartLoading,
     existingProfilePurchase,
+    replacement,
   } = checkoutCart
+  const replacing = Boolean(existingProfilePurchase && "replacement_card_id" in existingProfilePurchase)
   const { settings } = usePublicSettings()
 
   const [purchaserContact, setPurchaserContact] = useState({ full_name: customer?.name ?? "", phone: customer?.phone ?? "" })
@@ -111,7 +114,7 @@ export default function Checkout() {
   const { recipients: bulkRecipients, setRecipients: setBulkRecipients } = useCheckoutVerificationStore()
   const validLines = sanitizeCartLines(lines)
   const validQuantity = validCardQuantity(validLines.reduce((sum, line) => sum + line.qty, 0))
-  const recipientProducts = associateRecipientProducts(bulkRecipients, validLines)
+  const recipientProducts = replacing ? [] : associateRecipientProducts(bulkRecipients, validLines)
   const bulkRecipientCount = recipientProducts.length
   // GuestCheckout owns the guest checks; avoid a second set in this parent.
   const [activeCheckout, setActiveCheckout] = useState<RazorpayCheckout | null>(null)
@@ -177,9 +180,9 @@ export default function Checkout() {
   const addressVerified = Boolean(selectedAddress) && verification?.verified === true && !verificationQuery.isFetching
 
   useEffect(() => {
-    if (!customer || cartLoading || !validQuantity) return
+    if (replacing || !customer || cartLoading || !validQuantity) return
     if (bulkRecipients.length !== bulkRecipientCount) setBulkRecipients(resizeRecipients(bulkRecipients, bulkRecipientCount))
-  }, [customer, cartLoading, validQuantity, bulkRecipientCount, bulkRecipients, setBulkRecipients])
+  }, [replacing, customer, cartLoading, validQuantity, bulkRecipientCount, bulkRecipients, setBulkRecipients])
 
   function markDetailsChanged() {
     setCheckoutStep((step) => step === "confirmation" ? "address" : step)
@@ -193,7 +196,9 @@ export default function Checkout() {
     markDetailsChanged()
   }
 
-  function returnToRecipientDetails() {
+  function returnToRecipientDetails(errors: unknown) {
+    const businessErrors = reviewBusinessErrors(errors, bulkRecipientCount)
+    if (businessErrors) setRecipientErrors(businessErrors)
     setCheckoutStep("summary")
     recipientEmailAvailability.retry()
     recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -203,7 +208,9 @@ export default function Checkout() {
     const result = validateRecipients(recipientProducts, bulkRecipientCount, { indianMobilePhone: true })
     setRecipientErrors(result.errors)
     if (!result.valid) {
-      toast.error("Please complete each recipient's name, valid email and phone number. Orders support 1 to 10 cards.")
+      toast.error(result.errors.some((error) => error.business_name || error.google_review_url)
+        ? "Please check the highlighted business details."
+        : "Please complete each recipient's name, valid email and phone number. Orders support 1 to 10 cards.")
       return null
     }
     if (!recipientEmailAvailability.allAvailable) {
@@ -232,6 +239,7 @@ export default function Checkout() {
 
   function finishOrder(result: VerifiedPayment) {
     clearCart()
+    if (replacing) void refreshCustomerCards(queryClient, customer?.id)
     const successState = {
       orderId: String(result.order_id),
       orderNumber: result.order_number,
@@ -257,7 +265,7 @@ export default function Checkout() {
     } catch (err) {
       if (err instanceof ApiError && err.errors.recipients) {
         setDummyCheckout(null)
-        returnToRecipientDetails()
+        returnToRecipientDetails(err.errors.recipients)
         toast.error(err.message)
       }
       setDummyError(err instanceof Error ? err.message : "Couldn't confirm the payment. Please try again.")
@@ -315,7 +323,7 @@ export default function Checkout() {
       }
       else {
         toast.error(err instanceof Error ? err.message : "Something went wrong with the payment.")
-        if (err instanceof ApiError && err.errors.recipients) returnToRecipientDetails()
+        if (err instanceof ApiError && err.errors.recipients) returnToRecipientDetails(err.errors.recipients)
       }
       if (err instanceof ApiError && err.errors.address_id) {
         setCheckoutStep("address")
@@ -343,7 +351,7 @@ export default function Checkout() {
     onError: (err) => {
       const message = err instanceof ApiError ? err.message : "Something went wrong placing your order."
       toast.error(message)
-      if (err instanceof ApiError && err.errors.recipients) returnToRecipientDetails()
+      if (err instanceof ApiError && err.errors.recipients) returnToRecipientDetails(err.errors.recipients)
       // The backend rejected the address at order time — refresh the
       // on-page status so it shows the real reason instead of "verified".
       if (err instanceof ApiError && err.errors.address_id) {
@@ -422,10 +430,10 @@ export default function Checkout() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (submitLock.current || busy || cartLoading || !validQuantity) return
+    if (submitLock.current || busy || cartLoading || !validQuantity || (replacing && !onlinePayment)) return
     submitLock.current = true
     try {
-      const recipients = validateBulkRecipients()
+      const recipients = replacing ? [] : validateBulkRecipients()
       if (recipients === null) {
         recipientDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
         return
@@ -498,7 +506,7 @@ export default function Checkout() {
         <div ref={detailsRef} className="space-y-6 lg:col-span-2">
           <section className="rounded-2xl border bg-card p-6 shadow-sm" aria-labelledby="purchaser-heading">
             <h2 id="purchaser-heading" className="text-lg font-semibold text-foreground">Purchaser contact</h2>
-            <p className="mt-2 text-sm text-muted-foreground">Order confirmations go to your signed-in email. Delivery and recipient details are entered separately.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Order confirmations go to your signed-in email. {replacing ? "Your replacement will use your existing card details." : "Delivery and recipient details are entered separately."}</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="purchaser-name" className="text-sm font-medium">Full Name</label>
@@ -663,7 +671,10 @@ export default function Checkout() {
             </div>
           )}
 
-          {!onlinePayment && (
+          {!onlinePayment && replacing && <p role="status" className="text-sm text-muted-foreground">
+            {paymentConfig.isPending ? "Checking payment availability…" : "Online payment is required for this replacement."}
+          </p>}
+          {!onlinePayment && !replacing && (
             <div className="flex items-start gap-2 rounded-2xl border bg-muted/30 p-4 text-sm text-muted-foreground">
               <Info className="mt-0.5 size-4 shrink-0" />
               <p>
@@ -676,10 +687,11 @@ export default function Checkout() {
 
         <div ref={orderSummaryRef} className="h-fit rounded-2xl border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-foreground">Order Summary</h2>
+          {replacement && <p className="mt-2 text-sm text-muted-foreground">Replacing Card #{replacement.card_id} for {replacement.display_name}</p>}
           {cartLoading ? (
             <p role="status" className="mt-3 text-sm text-muted-foreground">Loading your cart…</p>
           ) : validLines.length === 0 ? (
-            <p role="alert" className="mt-3 text-sm text-destructive">Add an available card to your cart before checking out.</p>
+            <p role="alert" className="mt-3 text-sm text-destructive">{replacing ? "This replacement is unavailable. Return to My Cards to review its status." : "Add an available card to your cart before checking out."}</p>
           ) : !validQuantity && (
             <p role="alert" className="mt-3 text-sm text-destructive">Orders support 1 to 10 cards. Update your cart quantity before checkout.</p>
           )}
@@ -687,7 +699,7 @@ export default function Checkout() {
             {lines.map((l) => (
               <div key={l.lineId} className="flex justify-between text-muted-foreground">
                 <span>
-                  {l.name} × {l.qty}<span className="block text-xs">{purchaseConfigurationLabel(l.profileConfiguration, l.cardType, l.repeatSourceId)}</span>
+                  {l.name} × {l.qty}<span className="block text-xs">{replacing ? "Replacement Card" : purchaseConfigurationLabel(l.profileConfiguration, l.cardType, l.repeatSourceId)}</span>
                   {l.discountAmount ? <span className="ml-1 text-xs text-success">(offer applied)</span> : null}
                 </span>
                 <span className="text-foreground">
@@ -747,14 +759,14 @@ export default function Checkout() {
             </section>
           )}
           <DesignerContactNotice className="mt-6" />
-          {validQuantity && !recipientEmailAvailability.allAvailable && (
+          {validQuantity && !replacing && !recipientEmailAvailability.allAvailable && (
             <p role="status" className="mt-4 text-sm text-muted-foreground">Check Recipient Details to resolve any email errors or wait for verification to finish.</p>
           )}
           {validQuantity && !onlinePayment && !addressVerified && (
             <p role="status" className="mt-4 text-sm text-muted-foreground">Select a verified delivery address before placing the order.</p>
           )}
-          <Button type="submit" size="lg" className="mt-4 w-full" disabled={busy || cartLoading || !validQuantity || !recipientEmailAvailability.allAvailable || (!onlinePayment && !addressVerified)}>
-            {busy ? (onlinePayment ? "Processing…" : "Placing Order…") : onlinePayment ? "Pay Now" : "Place Order"}
+          <Button type="submit" size="lg" className="mt-4 w-full" disabled={busy || cartLoading || !validQuantity || (!replacing && !recipientEmailAvailability.allAvailable) || (!onlinePayment && (replacing || !addressVerified))}>
+            {busy ? (onlinePayment ? "Processing…" : "Placing Order…") : onlinePayment || replacing ? "Pay Now" : "Place Order"}
           </Button>
         </div>
       </form>

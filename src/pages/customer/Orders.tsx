@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/pagination"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { StatusBadge } from "@/components/admin/StatusBadge"
+import { Badge } from "@/components/ui/badge"
 import { ErrorState } from "@/components/customer/ErrorState"
 import { OrderTrackingView } from "@/components/orders/OrderTrackingView"
 import { OrderDetailsView } from "@/components/orders/OrderDetailsView"
@@ -77,6 +78,9 @@ function OrderCard({ order, onTrack, onDetails }: {
           <p className="font-mono text-xs font-semibold text-muted-foreground">
             ORDER #{order.orderNumber ?? order.id}
           </p>
+          {order.replacement && <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Badge variant="soft">Replacement Card</Badge> Replaces Card #{order.replacement.card_id}
+          </p>}
           <p className="mt-1 text-sm font-semibold text-foreground">
             {first ? `${first.name} · Qty: ${first.qty}${extraQty > 0 ? ` +${extraQty} more` : ""}` : "—"}
           </p>
