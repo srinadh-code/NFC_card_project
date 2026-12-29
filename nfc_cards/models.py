@@ -6,6 +6,8 @@ from django.conf import settings
 from django.core import signing
 from django.db import models
 
+from common.card_products import DIGITAL_CARD_NAME, REVIEW_CARD_NAME
+
 
 def _programming_origin():
     origin = getattr(settings, "PUBLIC_NFC_BASE_URL", "") or settings.FRONTEND_URL
@@ -68,8 +70,8 @@ class NfcCard(models.Model):
         # deletes any existing rows with those values). Review uses its
         # existing catalog/order identifier for physical inventory as well.
         WOODEN = "WOODEN", "Wooden"
-        CUSTOM = "CUSTOM", "Custom"
-        REVIEW = "REVIEW", "Google Review Card"
+        CUSTOM = "CUSTOM", DIGITAL_CARD_NAME
+        REVIEW = "REVIEW", REVIEW_CARD_NAME
 
     class Status(models.TextChoices):
         ACTIVE = "ACTIVE", "Active"

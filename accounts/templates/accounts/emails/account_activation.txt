@@ -21,7 +21,7 @@ After activating your account and logging into your Customer Dashboard, please c
 {% endif %}
 {% if has_review and not review_only %}Your Google Review workspace is also available for your business name and review destination.
 {% endif %}
-{% if has_review %}After your physical Google Review card is assigned, open Google Review in your dashboard and select Activate card. Save your business name and Google Review URL there; the review QR downloads become available when the card is active and configured.
+{% if has_review %}After your physical NFC Google Review Card is assigned, open Google Review in your dashboard and select Activate card. Save your business name and Google Review URL there; the review QR downloads become available when the card is active and configured.
 {% endif %}
 {% if order_number %}
 Order Number: {{ order_number }}

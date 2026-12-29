@@ -32,6 +32,8 @@ from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from common.card_products import DIGITAL_CARD_NAME, DIGITAL_CARD_TYPE
+
 from .emails import PERMANENT_RECIPIENT_FAILURE_CODES, PermanentEmailDeliveryError
 from .models import CustomerOnboarding, EmailOTP, User
 
@@ -557,10 +559,11 @@ def _deliver_card_assignment_email(user_id, assignments):
     if not cards:
         return
     user = cards[0].user
+    card_name = DIGITAL_CARD_NAME if all(card.card_type == DIGITAL_CARD_TYPE for card in cards) else "NFC card"
     if len(cards) == 1:
-        message = "Your NFC card has been successfully assigned to your account. Please visit your Customer Dashboard and activate your card."
+        message = f"Your {card_name} has been successfully assigned to your account. Please visit your Customer Dashboard and activate your card."
     else:
-        message = "Your NFC cards have been successfully assigned to your account. Please visit your Customer Dashboard and activate your cards."
+        message = f"Your {card_name}s have been successfully assigned to your account. Please visit your Customer Dashboard and activate your cards."
     context = {
         "subject": CARD_ASSIGNMENT_SUBJECT,
         "heading": CARD_ASSIGNMENT_SUBJECT,

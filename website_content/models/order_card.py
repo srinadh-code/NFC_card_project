@@ -1,5 +1,6 @@
 from django.db import models
 
+from common.card_products import DIGITAL_CARD_NAME, REVIEW_CARD_NAME
 from common.templates import TEMPLATE_CHOICES
 
 #: Every cart/order line for a catalog product carries this product id —
@@ -61,8 +62,8 @@ class OrderCardProduct(models.Model):
 
     class CardType(models.TextChoices):
         WOODEN = "WOODEN", "Wooden"
-        CUSTOM = "CUSTOM", "Custom"
-        REVIEW = "REVIEW", "Google Review Card"
+        CUSTOM = "CUSTOM", DIGITAL_CARD_NAME
+        REVIEW = "REVIEW", REVIEW_CARD_NAME
 
     class CardTone(models.TextChoices):
         FRONT = "front", "Front (brand gradient)"

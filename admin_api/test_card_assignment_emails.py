@@ -128,7 +128,7 @@ class CardAssignmentEmailTests(APITestCase):
         message, = mail.outbox
         self.assertEqual(message.to, [user.email])
         self.assertEqual(message.subject, "Your VR's Gateway NFC Card is Ready for Activation!")
-        self.assertIn("Your NFC card has been successfully assigned to your account. Please visit your Customer Dashboard and activate your card.", message.body)
+        self.assertIn("Your NFC Digital Business Card has been successfully assigned to your account. Please visit your Customer Dashboard and activate your card.", message.body)
         self.assertIn("Activate Your Card: http://localhost:5173/my-card", message.body)
         self.assertIn('href="http://localhost:5173/my-card"', message.alternatives[0].content)
         card_id = response.data["data"]["id"]

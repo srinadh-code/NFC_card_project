@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import models
 
+from common.card_products import REVIEW_CARD_NAME
+
 
 class TapEvent(models.Model):
     """One real, logged engagement event. Rows are created by the actual
@@ -15,7 +17,7 @@ class TapEvent(models.Model):
         PROFILE_VIEW = "PROFILE_VIEW", "Profile Viewed"
         CONTACT_SAVED = "CONTACT_SAVED", "Contact Saved"
         SHARED = "SHARED", "Shared"
-        REVIEW_TAP = "REVIEW_TAP", "Google Review Card Tapped"
+        REVIEW_TAP = "REVIEW_TAP", f"{REVIEW_CARD_NAME} Tapped"
         REVIEW_QR_SCAN = "REVIEW_QR_SCAN", "Google Review QR Scanned"
 
     class Device(models.TextChoices):

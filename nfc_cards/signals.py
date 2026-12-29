@@ -9,6 +9,7 @@
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
+from common.card_products import DIGITAL_CARD_TYPE, REVIEW_CARD_TYPE
 from customer_management.customer_notifications.models import Notification
 from customer_management.customer_notifications.services import notify
 
@@ -31,10 +32,11 @@ def _notify_on_card_change(sender, instance, created, **kwargs):
         # Unassigned inventory — no customer account to notify.
         return
 
+    name = instance.get_card_type_display() if instance.card_type in (DIGITAL_CARD_TYPE, REVIEW_CARD_TYPE) else "NFC card"
     if created:
         notify(
             instance.user,
-            f"NFC card {instance.serial_number} added to your account",
+            f"{name} {instance.serial_number} added to your account",
             f"Your card is now {instance.get_status_display()}.",
             type=Notification.Type.NFC_UPDATE,
         )
@@ -44,7 +46,7 @@ def _notify_on_card_change(sender, instance, created, **kwargs):
     if previous_status is not None and previous_status != instance.status:
         notify(
             instance.user,
-            f"NFC card {instance.serial_number} {instance.get_status_display().lower()}",
+            f"{name} {instance.serial_number} {instance.get_status_display().lower()}",
             f"Your card's status changed to {instance.get_status_display()}.",
             type=Notification.Type.NFC_UPDATE,
         )

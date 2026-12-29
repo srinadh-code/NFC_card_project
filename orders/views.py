@@ -21,6 +21,7 @@ from payments.services import (
 )
 
 from admin_api.orders.services import apply_status_transition
+from common.card_products import DIGITAL_CARD_NAME, REVIEW_CARD_NAME
 from common.discounts import calculate_first_order_discount
 from common.pagination import StandardPagination
 from common.response import error, success
@@ -91,7 +92,7 @@ class RepeatPurchaseOrdersView(APIView):
                 "full_name": source.name.strip() or source.user.full_name or "Profile recipient", "profile_name": contact["profile_name"],
                 "configuration": source.profile_configuration,
                 "purchase_configuration": "EXISTING" if source.repeat_source_id else source.profile_configuration,
-                "product_id": product.product_id if product else "", "product_name": (product.name if product else "") or "Digital NFC Card",
+                "product_id": product.product_id if product else "", "product_name": (product.name if product else "") or DIGITAL_CARD_NAME,
                 "existing_cards": source.user.nfc_cards.filter(card_type__in=("CUSTOM", "WOODEN")).count()})
 
         review_orders = Order.objects.filter(customer=request.user)
@@ -119,7 +120,7 @@ class RepeatPurchaseOrdersView(APIView):
                 "original_order_number": anchor.order.order_number,
                 "configuration": anchor.profile_configuration,
                 "purchase_configuration": "EXISTING" if item.repeat_source_id else anchor.profile_configuration,
-                "product_id": item.product_id, "product_name": item.name.strip() or "Google Review Card",
+                "product_id": item.product_id, "product_name": item.name.strip() or REVIEW_CARD_NAME,
                 "existing_cards": assigned_counts[anchor.pk], "purchased_cards": purchased_counts[anchor.pk],
             })
 

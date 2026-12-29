@@ -153,7 +153,7 @@ class CardFulfilmentTests(APITestCase):
             self.assertEqual(self.post(order, request_id=request_id).status_code, 200)
         message, = mail.outbox
         self.assertEqual((message.to, message.subject), ([order.recipients.first().email], CARD_ASSIGNMENT_SUBJECT))
-        self.assertIn("Your NFC cards have been successfully assigned", message.body)
+        self.assertIn("Your NFC Digital Business Cards have been successfully assigned", message.body)
         NfcCard.objects.update(status="ACTIVE")
         with self.captureOnCommitCallbacks(execute=True) as callbacks:
             self.assertEqual(self.post(order, request_id=request_id).status_code, 200)
