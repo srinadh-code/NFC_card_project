@@ -161,7 +161,7 @@ export function useCart(enabled = true) {
   const catalog = queryClient.getQueryData<PublicOrderCardPayload>(["content", "public-order-card"])
   const pricedGuestLines = guestLines.map((line) => {
     const product = catalog?.products.find((p) => p.product_id === line.productId)
-    return product ? { ...line, price: unitPriceFor(product, line.qty) } : line
+    return product ? { ...line, name: product.name, price: unitPriceFor(product, line.qty) } : line
   })
   const lines = customer ? backendLines : pricedGuestLines
   const subtotal = () =>

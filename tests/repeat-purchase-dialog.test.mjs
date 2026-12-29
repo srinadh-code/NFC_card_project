@@ -128,10 +128,10 @@ test('orders show both product sections and all configurations with recipient na
   start(h)
   const sections = elements(h.render()).filter((e) => e.type === 'section').map(text)
   assert.equal(sections.length, 2)
-  assert.match(sections[0], /NFC Profile Cards.*NXTRK123456.*3 cards.*PAID.*Shared Business Profile.*Owner 1.*Individual Profile.*Owner 2/)
-  assert.match(sections[1], /Google Review Cards.*VRG-REVIEW.*11 Dec 2026.*4 cards.*PROCESSING.*Google Review Card.*Individual Review.*Same Recipient.*Shared Business Review.*Same Recipient/)
+  assert.match(sections[0], /NFC Digital Business Cards.*NXTRK123456.*3 cards.*PAID.*Shared Business Profile.*Owner 1.*Individual Profile.*Owner 2/)
+  assert.match(sections[1], /NFC Google Review Cards.*VRG-REVIEW.*11 Dec 2026.*4 cards.*PROCESSING.*Google Review Card.*Individual Review.*Same Recipient.*Shared Business Review.*Same Recipient/)
   h.orders.shift()
-  assert.doesNotMatch(text(h.render()), /NFC Profile Cards/)
+  assert.doesNotMatch(text(h.render()), /NFC Digital Business Cards/)
 })
 test('a mixed order displays its two card families independently and labels additional purchases', () => {
   const h = harness([{ ...target(1), purchase_configuration: 'EXISTING' }])
@@ -141,7 +141,7 @@ test('a mixed order displays its two card families independently and labels addi
   const sections = elements(h.render()).filter((e) => e.type === 'section').map(text)
   assert.match(sections[0], /3 cards.*Existing Profile \/ Additional Cards/)
   assert.match(sections[1], /2 cards.*Existing Review Group \/ Additional Cards/)
-  const review = elements(h.render()).find((e) => e.type === 'section' && text(e).startsWith('Google Review Cards'))
+  const review = elements(h.render()).find((e) => e.type === 'section' && text(e).startsWith('NFC Google Review Cards'))
   elements(review).find((e) => e.type === 'button').props.onClick()
   assert.match(text(h.render()), /Select Existing Review Group.*Business 10/)
   assert.doesNotMatch(text(h.render()), /Select Existing Profile/)
@@ -154,7 +154,7 @@ test('a lone review group is selectable and a stale selection shows a useful mes
   h.orders[0].review_groups = []
   assert.match(text(h.render()), /No eligible review groups are available for this order/)
   click(h, 'Back')
-  assert.doesNotMatch(text(h.render()), /NXTRK123456|Google Review Cards/)
+  assert.doesNotMatch(text(h.render()), /NXTRK123456|NFC Google Review Cards/)
 })
 test('selecting either Review configuration quotes the exact group and Review product', async () => {
   for (const [id, qty] of [[10, 2], [11, 3]]) {

@@ -40,6 +40,7 @@ import { useCustomerAuthStore } from "@/store/auth-store"
 import { useEnsuredProfile } from "@/hooks/use-ensured-profile"
 import { formatDate } from "@/lib/mock-api"
 import { orderStatusLabel } from "@/lib/order-status"
+import { cardProductName } from "@/lib/card-product-names"
 import { downloadQrPng, shareOrCopyLink } from "@/components/customer/qr-utils"
 import { analyticsApi, ApiError, nfcApi, ordersApi } from "@/lib/api"
 import { customerOrderKeys } from "@/lib/customer-order-queries"
@@ -239,8 +240,8 @@ export default function CustomerMyCard() {
   const replacementCount = cards.filter((card) => card.purchaseType === "REPLACEMENT").length
   const cardActionPending = activateAssignedMutation.isPending || deactivateMutation.isPending || markLost.isPending
   const cardSections = [
-    { key: "digital", label: "Digital Profile Cards", cards: digitalCards, icon: Nfc },
-    { key: "review", label: "Google Review Cards", cards: reviewCards, icon: Star },
+    { key: "digital", label: "NFC Digital Business Cards", cards: digitalCards, icon: Nfc },
+    { key: "review", label: "NFC Google Review Cards", cards: reviewCards, icon: Star },
   ].filter((section) => filter !== "digital" && filter !== "review" || section.key === filter).map((section) => ({
     ...section,
     cards: section.cards.filter((card) => filter === "lost" ? card.status === "Lost" : filter === "replacement" ? card.purchaseType === "REPLACEMENT" : true),
@@ -253,8 +254,8 @@ export default function CustomerMyCard() {
     <div className="flex flex-wrap gap-2" aria-label="Filter cards">
       {[
         { value: "", label: "All Cards", count: cards.length },
-        { value: "digital", label: "Digital Profile Cards", count: digitalCards.length },
-        { value: "review", label: "Google Review Cards", count: reviewCards.length },
+        { value: "digital", label: "NFC Digital Business Cards", count: digitalCards.length },
+        { value: "review", label: "NFC Google Review Cards", count: reviewCards.length },
         { value: "lost", label: "Lost", count: lostCount },
         { value: "replacement", label: "Replacement Cards", count: replacementCount },
       ].map((option) => (
@@ -275,7 +276,7 @@ export default function CustomerMyCard() {
               <div className="flex min-w-0 items-start gap-3">
                 <span className="rounded-lg bg-primary/10 p-2 text-primary"><Icon className="size-4" /></span>
                 <div className="min-w-0 space-y-1">
-                  <h3 className="text-sm font-semibold">{key === "review" ? "Google Review Card" : card.cardType === "Wooden" ? "Wooden NFC Profile Card" : "NFC Profile Card"}</h3>
+                  <h3 className="text-sm font-semibold">{key === "review" ? "NFC Google Review Card" : card.cardType === "Wooden" ? "Wooden NFC Profile Card" : "NFC Digital Business Card"}</h3>
                   {card.displayName && <p className="break-words text-sm text-muted-foreground">{card.displayName}</p>}
                   <p className="break-all font-mono text-xs text-muted-foreground">{card.uid}</p>
                   {(card.status === "Lost" || card.purchaseType === "REPLACEMENT") && <p className="text-xs text-muted-foreground">Card ID: {card.id}</p>}
@@ -365,7 +366,7 @@ export default function CustomerMyCard() {
             <p className="font-mono text-sm tracking-[0.2em] text-white/80">{activeCard.uid}</p>
             <p className="text-xl font-semibold">{customer.name}</p>
             <p className="text-sm text-white/70">
-              {activeCard.cardType} · {activeCard.color}
+              {cardProductName(activeCard.cardType)} · {activeCard.color}
             </p>
           </div>
 
@@ -387,7 +388,7 @@ export default function CustomerMyCard() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Card Type</p>
-              <p className="text-sm font-medium">{activeCard.cardType}</p>
+              <p className="text-sm font-medium">{cardProductName(activeCard.cardType)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Status</p>

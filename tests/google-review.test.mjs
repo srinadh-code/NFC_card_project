@@ -127,7 +127,7 @@ test("review-only workspace shows real settings, pending physical assignment and
   const html = render(GoogleReview, workspace())
   assert.match(html, /Real Business/)
   assert.match(html, /Edit Destination/)
-  assert.match(html, /NFC link and QR code will appear automatically after a physical Google Review card is assigned/)
+  assert.match(html, /NFC link and QR code will appear automatically after a physical NFC Google Review Card is assigned/)
   assert.match(html, /NFC taps/)
   assert.match(html, /QR scans/)
   assert.match(html, /Total opens/)
@@ -208,7 +208,7 @@ test("QR and copy actions reject missing or unsafe assignment URLs and another c
 
 test("buyer-only access never exposes a recipient settings form or another account's cached workspace", () => {
   const html = render(GoogleReview, workspace({ eligible: false, business_name: "", google_review_url: "", configured: false }))
-  assert.match(html, /no Google Review card allocation/)
+  assert.match(html, /no NFC Google Review Card allocation/)
   assert.doesNotMatch(html, /Save settings|Real Business/)
   signIn(8)
   assert.doesNotMatch(render(GoogleReview, workspace(), "7"), /Real Business|Save settings/)
@@ -356,7 +356,7 @@ test("customer keeps the main QR code while admin retains the full NFC programmi
   assert.match(admin, /Download NFC QR/)
   assert.doesNotMatch(admin, /\?source=qr/)
   const unassigned = render(GoogleReview, workspace({ google_review_url: "https://www.google.com/maps/place/Business/" }))
-  assert.match(unassigned, /NFC link and QR code will appear automatically after a physical Google Review card is assigned/)
+  assert.match(unassigned, /NFC link and QR code will appear automatically after a physical NFC Google Review Card is assigned/)
   assert.doesNotMatch(unassigned, /Your Google Review NFC Link|Copy NFC URL/)
 })
 

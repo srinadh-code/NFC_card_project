@@ -29,9 +29,9 @@ import type {
 export const ORDER_CARD_PRODUCTS_KEY = ["content", "order-card", "products"] as const
 
 const CARD_TYPE_OPTIONS: { value: OrderCardProduct["card_type"]; label: string }[] = [
-  { value: "CUSTOM", label: "Custom NFC Card" },
+  { value: "CUSTOM", label: "NFC Digital Business Card" },
   { value: "WOODEN", label: "Wooden" },
-  { value: "REVIEW", label: "Google Review Card" },
+  { value: "REVIEW", label: "NFC Google Review Card" },
 ]
 
 const CARD_TONE_OPTIONS: { value: string; label: string }[] = [

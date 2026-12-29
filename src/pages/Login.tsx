@@ -117,12 +117,12 @@ export default function Login() {
             <p className="login-branding-description">Transform the way you connect, share and grow your business with smart NFC cards.</p>
           </div>
 
-          <div className="login-products" role="img" aria-label="Decorative NFC Profile Card and NFC Google Review Card illustrations">
+          <div className="login-products" role="img" aria-label="Decorative NFC Digital Business Card and NFC Google Review Card illustrations">
             <div className="login-product-orbit" />
             <div className="login-product-card login-profile-card">
               <div className="login-card-topline"><div className="login-card-branding"><BrandMark fullWidth className="login-card-logo" /><span className="login-card-label">DIGITAL IDENTITY</span></div><Nfc aria-hidden="true" /></div>
               <div className="login-card-profile"><span className="login-card-avatar"><UserRound aria-hidden="true" /></span><div className="login-card-placeholder"><span /><span /></div></div>
-              <div className="login-card-bottomline"><span>NFC Profile Card</span><Link2 aria-hidden="true" /></div>
+              <div className="login-card-bottomline"><span>NFC Digital Business Card</span><Link2 aria-hidden="true" /></div>
             </div>
             <div className="login-product-card login-review-card">
               <div className="login-card-topline"><div className="login-card-branding"><BrandMark fullWidth className="login-card-logo" /><span className="login-card-label">A TAP MAKES A DIFFERENCE</span></div><Nfc aria-hidden="true" /></div>
@@ -136,7 +136,7 @@ export default function Login() {
           <div className="login-feature-grid">
             {[
               { icon: CreditCard, title: "Instant Profile Sharing", description: "Share your digital identity with a single tap." },
-              { icon: Star, title: "Google Review Cards", description: "Make customer feedback easier." },
+              { icon: Star, title: "NFC Google Review Cards", description: "Make customer feedback easier." },
               { icon: BarChart3, title: "Smart Analytics", description: "Track your digital card engagement." },
               { icon: Nfc, title: "Contactless Experience", description: "Connect seamlessly using NFC technology." },
             ].map(({ icon: Icon, title, description }) => (

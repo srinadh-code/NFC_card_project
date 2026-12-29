@@ -47,13 +47,13 @@ function ReviewQr({ url, businessName, assigned }: { url: string; businessName: 
   }
 
   async function copy() {
-    try { await navigator.clipboard.writeText(url); toast.success("Review card link copied.") }
+    try { await navigator.clipboard.writeText(url); toast.success("NFC Google Review Card link copied.") }
     catch { toast.error("Couldn't copy the link.") }
   }
 
   async function share() {
     const result = await shareOrCopyLink(url, businessName)
-    if (result === "copied") toast.success("Review card link copied.")
+    if (result === "copied") toast.success("NFC Google Review Card link copied.")
     if (result === "failed") toast.error("Couldn't share the link.")
   }
 
@@ -190,7 +190,7 @@ function ReviewDestinationSection({ destination, showInitialQr }: { destination:
           <article key={card.id} className="space-y-2 rounded-xl border bg-background/50 p-3" aria-label={card.uid}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 space-y-1">
-                <h4 className="text-sm font-semibold">{card.purchase_type === "REPLACEMENT" ? "Replacement Card" : card.configuration === "EXISTING" ? "Additional Card" : destination.id === "legacy" ? "Review Card" : "Original Card"}</h4>
+                <h4 className="text-sm font-semibold">{card.purchase_type === "REPLACEMENT" ? "Replacement Card" : card.configuration === "EXISTING" ? "Additional Card" : destination.id === "legacy" ? "NFC Google Review Card" : "Original Card"}</h4>
                 {card.replaces_card_id && <p className="text-xs text-muted-foreground">Replaces Card #{card.replaces_card_id}</p>}
                 {card.replacement?.card_id && <p className="text-xs text-muted-foreground">Replaced by Card #{card.replacement.card_id}</p>}
                 <p className="break-all font-mono text-xs text-muted-foreground">{card.uid} · {card.serial_number}</p>
@@ -209,7 +209,7 @@ function ReviewDestinationSection({ destination, showInitialQr }: { destination:
             </div>
           </article>
         ))}
-        {!destination.cards.length ? <p className="text-sm text-muted-foreground">NFC link and QR code will appear automatically after a physical Google Review card is assigned.</p>
+        {!destination.cards.length ? <p className="text-sm text-muted-foreground">NFC link and QR code will appear automatically after a physical NFC Google Review Card is assigned.</p>
           : !destination.configured ? <p className="text-sm text-muted-foreground">Save your business name and Google Maps destination to configure the QR code.</p>
           : qrUrl && qrCard ? <ReviewQr url={qrUrl} businessName={title} assigned={qrCard.status === "ASSIGNED"} />
           : !qrCards.length ? <p className="text-sm text-muted-foreground">The public NFC link is unavailable for these cards.</p> : null}
@@ -226,7 +226,7 @@ export default function GoogleReview() {
   }, [query.data?.eligible, hash])
   if (query.isPending) return <div className="flex justify-center p-12"><Loader2 className="size-6 animate-spin" aria-label="Loading Google Review" /></div>
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />
-  if (!query.data.eligible) return <div className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-card p-6"><h1 className="text-xl font-bold">Google Review Card</h1><p className="text-muted-foreground">This account has no Google Review card allocation. An order purchased for someone else belongs in your purchase history.</p><Button asChild><Link to="/shop">View cards</Link></Button><Button variant="outline" asChild><Link to="/purchaser/orders">My orders</Link></Button></div>
+  if (!query.data.eligible) return <div className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-card p-6"><h1 className="text-xl font-bold">NFC Google Review Card</h1><p className="text-muted-foreground">This account has no NFC Google Review Card allocation. An order purchased for someone else belongs in your purchase history.</p><Button asChild><Link to="/shop">View cards</Link></Button><Button variant="outline" asChild><Link to="/purchaser/orders">My orders</Link></Button></div>
 
   const { data } = query
   const active = data.cards.filter((card) => card.status === "ACTIVE").length
@@ -241,11 +241,11 @@ export default function GoogleReview() {
   const counts = data.card_counts ?? { total: data.cards.length, active, inactive, lost, review_destinations: destinations.length }
   return <div className="mx-auto max-w-5xl space-y-5">
     <div>
-      <h1 className="flex items-center gap-2 text-2xl font-bold"><Star className="size-6 text-primary" />Google Review Cards</h1>
+      <h1 className="flex items-center gap-2 text-2xl font-bold"><Star className="size-6 text-primary" />NFC Google Review Cards</h1>
       <p className="mt-1 text-muted-foreground">Manage your review destinations and connected cards.</p>
     </div>
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Google Review card totals">
-      {([["Total Review Cards", counts.total], ["Review Destinations", counts.review_destinations],
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="NFC Google Review Card totals">
+      {([["Total NFC Google Review Cards", counts.total], ["Review Destinations", counts.review_destinations],
         ["Active Cards", counts.active], ["Inactive Cards", counts.inactive], ["Lost Cards", counts.lost ?? lost]] as const).map(([label, value]) => (
         <Card key={label}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></CardContent></Card>
       ))}

@@ -336,7 +336,7 @@ export default function AdminCards() {
           { label: "Individual Profile Cards", count: summary?.individual, filter: "INDIVIDUAL" },
           { label: "Shared Profile Cards", count: summary?.shared, filter: "SHARED" },
           { label: INVENTORY_CONFIGURATION_LABELS.EXISTING, count: summary?.existing, filter: "EXISTING" },
-          { label: "Google Review Cards", count: summary?.review, filter: "REVIEW" },
+          { label: "NFC Google Review Cards", count: summary?.review, filter: "REVIEW" },
           { label: "Unassigned Cards", count: summary?.unassigned, filter: "UNASSIGNED" },
         ] as const).map((item) => <button key={item.label} type="button" aria-pressed={configuration === item.filter} onClick={() => chooseConfiguration(item.filter)} className={cn("rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50", configuration === item.filter && "border-primary bg-primary/5")}>
           <span className="block text-sm text-muted-foreground">{item.label}</span><span className="mt-1 block text-2xl font-semibold">{item.count ?? "\u2014"}</span>
@@ -362,7 +362,7 @@ export default function AdminCards() {
             </div>
             <Select value={configuration} onValueChange={(value) => chooseConfiguration(value as InventoryConfigurationFilter)}>
               <SelectTrigger className="w-full sm:w-56" aria-label="Filter purchase configuration"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="All">All Configurations</SelectItem><SelectItem value="REVIEW">Google Review Cards</SelectItem><SelectItem value="REPLACEMENT">Replacement Cards</SelectItem>{Object.entries(INVENTORY_CONFIGURATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+              <SelectContent><SelectItem value="All">All Configurations</SelectItem><SelectItem value="REVIEW">NFC Google Review Cards</SelectItem><SelectItem value="REPLACEMENT">Replacement Cards</SelectItem>{Object.entries(INVENTORY_CONFIGURATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
             </Select>
             <Select
               value={statusFilter}

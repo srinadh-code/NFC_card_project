@@ -191,7 +191,7 @@ test('all six inventory summary counts are displayed and their filters retain th
     const shortcuts = [
       ['Total NFC Cards', 'All', 20], ['Individual Profile Cards', 'INDIVIDUAL', 2],
       ['Shared Profile Cards', 'SHARED', 5], ['Existing Profile / Additional Cards', 'EXISTING', 3],
-      ['Google Review Cards', 'REVIEW', 6], ['Unassigned Cards', 'UNASSIGNED', 4],
+      ['NFC Google Review Cards', 'REVIEW', 6], ['Unassigned Cards', 'UNASSIGNED', 4],
     ].map(([label, filter, count]) => {
       const button = runtime.buttons.find(item => textOf(item.children) === `${label}${count}`)
       assert.ok(button, label)
@@ -218,7 +218,7 @@ test('unassigned, Review and profile-less legacy inventory have separate section
     render(client)
     runtime.buttons.find(button => button.children === 'Group by Profile').onClick()
     const html = render(client)
-    assert.match(html, /Unassigned Inventory/); assert.match(html, /Google Review Cards/); assert.match(html, /No Linked Profile \/ Legacy/)
+    assert.match(html, /Unassigned Inventory/); assert.match(html, /NFC Google Review Cards/); assert.match(html, /No Linked Profile \/ Legacy/)
     assert.match(html, /2 Active.*1 Assigned/)
     assert.equal((html.match(/aria-expanded="false"/g) ?? []).length, 4)
   } finally { client.clear() }

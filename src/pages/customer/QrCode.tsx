@@ -210,7 +210,7 @@ export default function CustomerQrCode() {
       </div>
 
       {review.data?.eligible && (
-        <Card className="rounded-2xl"><CardHeader><CardTitle className="flex items-center gap-2"><Star className="size-5 text-primary" />Google Review Card</CardTitle><CardDescription>Manage your business review destination, physical card and review QR code.</CardDescription></CardHeader><CardContent><Button asChild><Link to="/google-review">Manage Google Review</Link></Button></CardContent></Card>
+        <Card className="rounded-2xl"><CardHeader><CardTitle className="flex items-center gap-2"><Star className="size-5 text-primary" />NFC Google Review Card</CardTitle><CardDescription>Manage your business review destination, physical card and review QR code.</CardDescription></CardHeader><CardContent><Button asChild><Link to="/google-review">Manage Google Review</Link></Button></CardContent></Card>
       )}
     </div>
   )

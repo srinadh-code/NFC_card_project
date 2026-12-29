@@ -490,7 +490,7 @@ export default function AdminOrders() {
                 )}
                 {viewingReview && (
                   <section className="space-y-1 rounded-lg border p-3 text-sm">
-                    <h3 className="font-medium">{viewing.purchaseConfiguration === "SHARED_REVIEW" ? "Shared Review Group" : "Google Review Card"} · {viewingReview.label}</h3>
+                    <h3 className="font-medium">{viewing.purchaseConfiguration === "SHARED_REVIEW" ? "Shared Review Group" : "NFC Google Review Card"} · {viewingReview.label}</h3>
                     <a href="#selected-review-recipients" className="text-primary hover:underline">View selected card details</a>
                   </section>
                 )}
@@ -716,7 +716,7 @@ export default function AdminOrders() {
                                   <Button variant="outline" size="sm" disabled={!canAssign(viewing)} onClick={() => openAssignment(viewing, recipient.id)}><Nfc /> Assign</Button>
                                 </div>
                               )}
-                              <p className="text-xs font-medium">{recipient.cardType === "Review" ? "Google Review Card" : recipient.cardType ? "Digital Business Card" : "Product not recorded"}</p>
+                              <p className="text-xs font-medium">{recipient.cardType === "Review" ? "NFC Google Review Card" : recipient.cardType ? "NFC Digital Business Card" : "Product not recorded"}</p>
                               {recipient.cardType === "Review" ? <p className="text-xs text-muted-foreground">Uses the recipient's Google Review workspace.</p> : recipient.profileUsername ? <a className="text-xs font-medium text-primary hover:underline" href={`/u/${encodeURIComponent(recipient.profileUsername)}`} target="_blank" rel="noreferrer">View digital profile</a> : <p className="text-xs text-muted-foreground">Profile pending</p>}
                             </div>
                           </div>

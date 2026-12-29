@@ -23,7 +23,7 @@ export function OrderRecipientsTable({ recipients, showAdminDetails = true }: {
           {recipients.map((recipient, index) => (
             <TableRow key={recipient.id}>
               <TableCell>{recipient.previousOrder && <p className="text-xs text-muted-foreground">Previous: {recipient.previousOrder}</p>}{index + 1}<p className="text-xs text-muted-foreground">{purchaseConfigurationLabel(recipient.profileConfiguration, recipient.cardType, recipient.repeatSourceId)}</p></TableCell>
-              <TableCell>{recipient.cardType === "Review" ? "Google Review Card" : recipient.cardType ? "Digital Business Card" : "Not recorded"}</TableCell>
+              <TableCell>{recipient.cardType === "Review" ? "NFC Google Review Card" : recipient.cardType ? "NFC Digital Business Card" : "Not recorded"}</TableCell>
               <TableCell>
                 {showAdminDetails && recipient.userId ? (
                   <Link className="font-medium text-primary hover:underline" to={`/admin/customers/${recipient.userId}`}>

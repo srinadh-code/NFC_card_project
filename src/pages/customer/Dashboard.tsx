@@ -168,8 +168,8 @@ export default function CustomerDashboard() {
         </div>
         {counts && <div className="grid gap-4 sm:grid-cols-2">
           {([
-            ["Digital Profile Cards", counts.digital, CreditCard],
-            ["Google Review Cards", counts.review, Star],
+            ["NFC Digital Business Cards", counts.digital, CreditCard],
+            ["NFC Google Review Cards", counts.review, Star],
           ] as const).map(([label, product, Icon]) => (
             <Card key={label} className="rounded-2xl">
               <CardContent className="space-y-3">

@@ -78,7 +78,7 @@ export function ProfileInventoryGroup({ group, filters, filtered, expanded, onTo
     enabled: expanded,
   })
   const configurations = Object.keys(INVENTORY_CONFIGURATION_LABELS).filter((key) => group.configuration_counts[key as keyof typeof INVENTORY_CONFIGURATION_LABELS]).map((key) => INVENTORY_CONFIGURATION_LABELS[key as keyof typeof INVENTORY_CONFIGURATION_LABELS]).join(" + ")
-  const title = group.key.startsWith("review:") ? group.customer_name || "Google Review Cards" : group.profile_id != null ? group.customer_name || "Profile owner" : group.key === "unassigned" ? "Unassigned Inventory" : group.key === "review" ? "Google Review Cards" : "No Linked Profile / Legacy"
+  const title = group.key.startsWith("review:") ? group.customer_name || "NFC Google Review Cards" : group.profile_id != null ? group.customer_name || "Profile owner" : group.key === "unassigned" ? "Unassigned Inventory" : group.key === "review" ? "NFC Google Review Cards" : "No Linked Profile / Legacy"
   const Icon = group.key === "unassigned" ? Package : group.key.startsWith("review") ? Star : group.configuration_counts.SHARED ? Users : UserRound
   return <section className="overflow-hidden rounded-2xl border">
     <button type="button" aria-expanded={expanded} aria-controls={`inventory-${group.key}`} onClick={onToggle} className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-4 text-left transition-colors sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] ${(group.profile_id != null && group.configuration_counts.SHARED || group.configuration_counts.REVIEW_SHARED) ? groupTone(group.profile_id ?? group.key.split(":")[1]) : "bg-muted/30 hover:bg-muted/50"}`}>

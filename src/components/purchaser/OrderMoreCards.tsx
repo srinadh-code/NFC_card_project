@@ -14,8 +14,8 @@ import { formatDate } from "@/lib/mock-api"
 import { useCustomerAuthStore } from "@/store/auth-store"
 
 const orderSections = [
-  { title: "NFC Profile Cards", field: "profiles", quantity: "profile_quantity", icon: Nfc },
-  { title: "Google Review Cards", field: "review_groups", quantity: "review_quantity", icon: Star },
+  { title: "NFC Digital Business Cards", field: "profiles", quantity: "profile_quantity", icon: Nfc },
+  { title: "NFC Google Review Cards", field: "review_groups", quantity: "review_quantity", icon: Star },
 ] as const
 
 type TargetField = (typeof orderSections)[number]["field"]
@@ -100,7 +100,7 @@ export function OrderMoreCards() {
     <Button variant="secondary" className="bg-[#F79633] font-semibold text-[#010101] shadow-[0_2px_6px_#01010126] hover:bg-[#F47935]" onClick={() => { setStep("type"); setOpen(true) }}><ShoppingCart />Order More Cards</Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
-        <DialogHeader><DialogTitle>{step === "quantity" ? isReview ? "Purchase Additional Google Review Cards" : "Purchase Additional NFC Cards" : "Order More Cards"}</DialogTitle>
+        <DialogHeader><DialogTitle>{step === "quantity" ? isReview ? "Purchase Additional NFC Google Review Cards" : "Purchase Additional NFC Digital Business Cards" : "Order More Cards"}</DialogTitle>
           <DialogDescription>Choose how you would like to purchase your NFC cards.</DialogDescription></DialogHeader>
         {step !== "type" && <Button variant="ghost" className="w-fit" onClick={() => setStep(step === "orders" ? "type" : step === "targets" ? "orders" : "targets")}><ArrowLeft />Back</Button>}
         {step === "type" && <div className="grid gap-4 sm:grid-cols-2">

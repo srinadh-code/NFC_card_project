@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { MAX_CARD_QTY, clampQty, validCardQuantity } from "@/lib/checkout-recipients"
+import { savedCartProductName } from "@/lib/card-product-names"
 import type { CardType, CartLine } from "@/types"
 
 // The single source of truth for "which card types can still be sold" is
@@ -78,15 +79,17 @@ export const useCartStore = create<CartState>()(
       // Silently drops any line for a card type that's since been retired
       // (e.g. an old "Premium" line from before that product was removed)
       // the moment a returning customer's cart loads — not at checkout,
-      // where it would otherwise be the first time anyone notices. Existing
-      // valid lines (Wooden/Custom/Review) are untouched.
+      // where it would otherwise be the first time anyone notices.
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<CartState> | undefined
         return {
           ...currentState,
           ...persisted,
           // Existing-profile purchases only come from the signed-in server cart.
-          lines: sanitizeCartLines(persisted?.lines ?? []).filter((line) => !line.repeatSourceId),
+          lines: sanitizeCartLines(persisted?.lines ?? []).filter((line) => !line.repeatSourceId).map((line) => ({
+            ...line,
+            name: savedCartProductName(line.name, line.cardType),
+          })),
         }
       },
     },

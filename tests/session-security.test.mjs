@@ -72,6 +72,21 @@ after(async () => {
   }
 })
 
+test("restoring a guest cart renames legacy products while preserving the rest of each line", async () => {
+  const lines = [
+    { lineId: "custom-1", productId: "PRD-NEXORA-CUSTOM", cardType: "Custom", name: "GATEWAY Custom", qty: 2, price: 999 },
+    { lineId: "review-1", productId: "PRD-NEXORA-GOOGLE-REVIEW", cardType: "Review", name: "Google Review Card", qty: 1, price: 499 },
+    { lineId: "wooden-1", productId: "PRD-NEXORA-WOODEN", cardType: "Wooden", name: "Wooden NFC Profile Card", qty: 1, price: 1499 },
+  ]
+  storage.set("taplink-cart", JSON.stringify({ state: { lines }, version: 0 }))
+  await cart.persist.rehydrate()
+  assert.deepEqual(cart.getState().lines, [
+    { ...lines[0], name: "NFC Digital Business Card" },
+    { ...lines[1], name: "NFC Google Review Card" },
+    lines[2],
+  ])
+})
+
 test("logout clears private queries/mutations and keeps the other portal's credentials", () => {
   api.setTokens("a-access", "a-refresh", "customer")
   api.setTokens("admin-access", "admin-refresh", "admin")

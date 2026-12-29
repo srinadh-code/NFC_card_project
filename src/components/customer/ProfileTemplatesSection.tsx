@@ -152,9 +152,9 @@ export function ProfileTemplatesSection({ profile }: ProfileTemplatesSectionProp
             "Choose a profile template for your digital business profile."
           ) : (
             <>
-              Purchase the GATEWAY Custom NFC card to unlock and select one of these templates.{" "}
+              Purchase the NFC Digital Business Card to unlock and select one of these templates.{" "}
               <Link to="/shop" className="font-medium text-primary hover:underline">
-                Order GATEWAY Custom
+                Order NFC Digital Business Card
               </Link>
             </>
           )}
@@ -180,7 +180,7 @@ export function ProfileTemplatesSection({ profile }: ProfileTemplatesSectionProp
                   onClick={() => selectable && !isSelected && mutation.mutate(theme.id)}
                   disabled={!selectable || mutation.isPending}
                   aria-disabled={!selectable}
-                  title={selectable ? undefined : "Purchase GATEWAY Custom to unlock profile templates"}
+                  title={selectable ? undefined : "Purchase NFC Digital Business Card to unlock profile templates"}
                   className={cn(
                     "group relative flex flex-col items-center rounded-2xl border-2 p-5 text-center transition-all disabled:cursor-not-allowed",
                     isSelected

@@ -56,7 +56,7 @@ test("guest verification checks each cart product, overriding stale recipient ty
     { product_id: "PRD-NEXORA-CUSTOM", card_type: "CUSTOM" },
     { product_id: "PRD-NEXORA-GOOGLE-REVIEW", card_type: "REVIEW" },
   ])
-  assert.match(html, /Google Review Card/)
+  assert.match(html, /NFC Google Review Card/)
   assert.doesNotMatch(html, /id="review-(?:business-name|destination)-0"/)
   assert.match(html, /id="review-business-name-1"[^>]*required=""/)
   assert.match(html, /id="review-destination-1"[^>]*required=""/)

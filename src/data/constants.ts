@@ -1,6 +1,7 @@
 ﻿import type { CardType } from "@/types"
 import type { NfcCardTone } from "@/components/marketing/NfcCardShowcase"
 import googleReviewCardImage from "@/assets/google-review-card.webp"
+import { DIGITAL_CARD_NAME, REVIEW_CARD_NAME } from "@/lib/card-product-names"
 
 export const CARD_COLORS = [
   { name: "Black", hex: "#111111" },
@@ -90,7 +91,7 @@ export interface NexoraCardType {
 export const NEXORA_CARD_TYPES: NexoraCardType[] = [
   {
     id: "custom",
-    name: "GATEWAY Custom",
+    name: DIGITAL_CARD_NAME,
     price: 999,
     design: "Custom color, logo and design",
     bestFor: "Businesses & Brands",
@@ -112,7 +113,7 @@ export const NEXORA_CARD_TYPES: NexoraCardType[] = [
   },
   {
     id: "google-review",
-    name: "Google Review Card",
+    name: REVIEW_CARD_NAME,
     price: 499,
     design: "Make it easy for customers to leave a Google Review with a simple scan.",
     bestFor: "Businesses & Local Stores",

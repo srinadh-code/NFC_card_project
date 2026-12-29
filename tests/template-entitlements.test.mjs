@@ -74,7 +74,7 @@ test('QR page unlocks recipient templates with no personal order history', () =>
   runtime.profile = profile()
   try {
     const html = render(QrPage, {}, cache)
-    assert.doesNotMatch(html, /Purchase the GATEWAY Custom NFC card to unlock/)
+    assert.doesNotMatch(html, /Purchase the NFC Digital Business Card to unlock/)
     assert.match(html, /Luxury/); assert.match(html, /Future/); assert.match(html, /Nature/)
     assert.equal((html.match(/aria-disabled="false"/g) ?? []).length, 5)
     assert.equal(cache.getQueryCache().getAll().some((query) => JSON.stringify(query.queryKey).includes('orders')), false)
@@ -87,7 +87,7 @@ test('server entitlements remain authoritative over stale purchaser order data',
   cache.setQueryData(['customer-orders', '7'], { items: [{ status: 'PAID', items: [{ card_type: 'CUSTOM' }] }] })
   try {
     const html = render(QrPage, {}, cache)
-    assert.match(html, /Purchase the GATEWAY Custom NFC card to unlock/)
+    assert.match(html, /Purchase the NFC Digital Business Card to unlock/)
     assert.equal((html.match(/aria-disabled="true"/g) ?? []).length, 5)
   } finally { cache.clear() }
 })

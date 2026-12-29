@@ -9,7 +9,7 @@ const titles: Record<PurchaseConfiguration, string> = {
   INDIVIDUAL_PROFILE: "View connected digital profile",
   SHARED_PROFILE: "View shared business profile",
   EXISTING_PROFILE: "View original order",
-  INDIVIDUAL_REVIEW: "View Google Review Card",
+  INDIVIDUAL_REVIEW: "View NFC Google Review Card",
   SHARED_REVIEW: "View shared review group",
   EXISTING_REVIEW: "View original review group",
   MIXED: "View order configuration breakdown",
